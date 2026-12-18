@@ -1,0 +1,31 @@
+abbreviation,team,direction,cutting_salary,star_hunting
+ATL,Atlanta Hawks,buying,false,false
+BKN,Brooklyn Nets,rebuilding,false,true
+BOS,Boston Celtics,contending,false,false
+CHA,Charlotte Hornets,rebuilding,false,false
+CHI,Chicago Bulls,selling,false,false
+CLE,Cleveland Cavaliers,selling,false,false
+DAL,Dallas Mavericks,retooling,false,false
+DEN,Denver Nuggets,buying,false,false
+DET,Detroit Pistons,buying,false,false
+GSW,Golden State Warriors,all_in,false,false
+HOU,Houston Rockets,contending,false,false
+IND,Indiana Pacers,buying,false,false
+LAC,Los Angeles Clippers,selling,false,false
+LAL,Los Angeles Lakers,contending,false,false
+MEM,Memphis Grizzlies,contending,false,false
+MIA,Miami Heat,retooling,false,false
+MIL,Milwaukee Bucks,selling,false,false
+MIN,Minnesota Timberwolves,contending,false,false
+NOP,New Orleans Pelicans,selling,false,false
+NYK,New York Knicks,all_in,false,false
+OKC,Oklahoma City Thunder,contending,false,false
+ORL,Orlando Magic,buying,false,false
+PHI,Philadelphia 76ers,buying,false,false
+PHX,Phoenix Suns,retooling,false,false
+POR,Portland Trail Blazers,buying,false,false
+SAC,Sacramento Kings,selling,false,false
+SAS,San Antonio Spurs,contending,false,false
+TOR,Toronto Raptors,buying,false,false
+UTA,Utah Jazz,tanking,false,false
+WAS,Washington Wizards,tanking,false,false
