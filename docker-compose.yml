@@ -1,0 +1,24 @@
+# Local development services. Start with:  docker compose up -d
+# Stop with:                                docker compose down
+# (Add "-v" to "down" to also DELETE the database data and start fresh.)
+services:
+  db:
+    image: postgres:17
+    container_name: nba-gm-db
+    environment:
+      # These values come from the .env file in this folder.
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432" # your laptop's port 5432 -> the container's port 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data # keeps data when the container restarts
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

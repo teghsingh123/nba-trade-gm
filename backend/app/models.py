@@ -1,0 +1,108 @@
+"""Database tables: teams, players, contracts, injuries.
+
+These models are the source of truth for the schema. Alembic reads them to
+generate migrations.
+"""
+
+import enum
+from datetime import date
+
+from sqlalchemy import Enum, String, ForeignKey, BigInteger, UniqueConstraint, CheckConstraint, Identity
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+def pg_enum(py_enum: type[enum.Enum], name: str) -> Enum:
+    """A Postgres ENUM type built from a Python enum.
+
+    Stores the lowercase *values* ('contending'), not the Python member
+    names ('CONTENDING').
+    """
+    return Enum(py_enum, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+# ---------------------------------------------------------------------------
+# Enums
+# ---------------------------------------------------------------------------
+
+
+class TeamDirection(enum.Enum):
+    CONTENDING = "contending"
+    REBUILDING = "rebuilding"
+    SELLING = "selling"
+
+
+class ContractOption(enum.Enum):
+    PLAYER = "player"
+    TEAM = "team"
+    EARLY_TERMINATION = "early_termination"
+
+
+class InjuryStatus(enum.Enum):
+    OUT = "out"
+    DOUBTFUL = "doubtful"
+    QUESTIONABLE = "questionable"
+    DAY_TO_DAY = "day_to_day"
+    OUT_FOR_SEASON = "out_for_season"
+
+
+# ---------------------------------------------------------------------------
+# Tables
+# ---------------------------------------------------------------------------
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    # nba_api's id, so Postgres must not auto-number it.
+    nba_team_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    abbreviation: Mapped[str] = mapped_column(String(3), unique=True)
+    city: Mapped[str]
+    nickname: Mapped[str]  # "Warriors" (nba_api's name for this field)
+    direction: Mapped[TeamDirection] = mapped_column(pg_enum(TeamDirection, "team_direction"))
+
+    def __repr__(self) -> str:
+        return f"<Team {self.abbreviation}>"
+
+
+class Player(Base):
+    __tablename__ = "players"
+
+    nba_player_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    nba_team_id: Mapped[int | None] = mapped_column(  # NULL = free agent
+        ForeignKey("teams.nba_team_id"), index=True
+    )
+    name: Mapped[str]
+    birth_date: Mapped[date | None]
+
+
+class Contract(Base):
+    __tablename__ = "contracts"
+
+    contract_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    nba_player_id: Mapped[int] = mapped_column(ForeignKey("players.nba_player_id"))
+    season: Mapped[int]  # 2026 means the 2026-27 season
+    salary: Mapped[int] = mapped_column(BigInteger)
+    option_type: Mapped[ContractOption | None] = mapped_column(pg_enum(ContractOption, "contract_option"))
+
+    __table_args__ = (
+        UniqueConstraint("nba_player_id", "season"),
+        CheckConstraint("salary >= 0", name="salary_non_negative"),
+    )
+
+
+class Injury(Base):
+    __tablename__ = "injuries"
+
+    injury_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    nba_player_id: Mapped[int] = mapped_column(ForeignKey("players.nba_player_id"), index=True)
+    injury_type: Mapped[str]
+    status: Mapped[InjuryStatus] = mapped_column(pg_enum(InjuryStatus, "injury_status"))
+    injury_date: Mapped[date]
+    expected_return_date: Mapped[date | None]
+    actual_return_date: Mapped[date | None]  # NULL = still injured
+
+    __table_args__ = (
+        CheckConstraint("expected_return_date >= injury_date", name="return_after_injury"),
+    )

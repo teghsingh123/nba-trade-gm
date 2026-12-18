@@ -1,0 +1,36 @@
+# NBA Trade GM
+
+Build NBA trades between real teams (injured players allowed) and get a decision
+from an AI general manager: accept, decline, or counter, with a plain-English
+explanation.
+
+- **Value model** (plain Python): consistent trade values from stats, age,
+  contract, injury, and team context (contending vs rebuilding).
+- **AI GM** (Claude with tool use): uses the value model as a tool, weighs the
+  team's goals, and explains its decision.
+
+## Stack
+
+FastAPI · Pydantic · Postgres · SQLAlchemy/Alembic · React + TypeScript (Vite) ·
+Claude API · pytest
+
+## Local setup (Windows / PowerShell)
+
+Requirements: [uv](https://docs.astral.sh/uv/), Docker Desktop, Node 20+.
+
+```powershell
+copy .env.example .env          # then edit the password
+docker compose up -d            # start Postgres
+cd backend
+uv sync                         # install Python packages
+uv run python -m scripts.check_db
+```
+
+## Status
+
+- [ ] Step 1: database tables (teams, players, contracts, injuries)
+- [ ] Step 2: load rosters, contracts, injuries
+- [ ] Step 3: first value formula
+- [ ] Step 4: `POST /trades` endpoint
+- [ ] Step 5: React trade builder page
+- [ ] Step 6: tests + deploy
