@@ -23,12 +23,13 @@ copy .env.example .env          # then edit the password
 docker compose up -d            # start Postgres
 cd backend
 uv sync                         # install Python packages
+uv run alembic upgrade head     # create/update the database tables
 uv run python -m scripts.check_db
 ```
 
 ## Status
 
-- [ ] Step 1: database tables (teams, players, contracts, injuries)
+- [x] Step 1: database tables (teams, players, contracts, injuries)
 - [ ] Step 2: load rosters, contracts, injuries
 - [ ] Step 3: first value formula
 - [ ] Step 4: `POST /trades` endpoint

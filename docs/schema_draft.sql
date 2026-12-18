@@ -1,3 +1,5 @@
+--Snapshot of my original database design
+
 -- Hand-written schema design for the four core tables.
 -- Reference only: backend/app/models.py is the source of truth, and Alembic
 -- migrations create the real tables.
