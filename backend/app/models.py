@@ -28,9 +28,14 @@ def pg_enum(py_enum: type[enum.Enum], name: str) -> Enum:
 
 
 class TeamDirection(enum.Enum):
-    CONTENDING = "contending"
+    TANKING = "tanking"
     REBUILDING = "rebuilding"
     SELLING = "selling"
+    RETOOLING = "retooling"
+    BUYING = "buying"
+    CONTENDING = "contending"
+    ALL_IN = "all_in"
+
 
 
 class ContractOption(enum.Enum):
@@ -61,6 +66,9 @@ class Team(Base):
     city: Mapped[str]
     nickname: Mapped[str]  # "Warriors" (nba_api's name for this field)
     direction: Mapped[TeamDirection] = mapped_column(pg_enum(TeamDirection, "team_direction"))
+    cutting_salary: Mapped[bool] = mapped_column(server_default="false")
+    star_hunting: Mapped[bool] = mapped_column(server_default="false")
+
 
     def __repr__(self) -> str:
         return f"<Team {self.abbreviation}>"
