@@ -73,6 +73,7 @@ class Player(Base):
     nba_team_id: Mapped[int | None] = mapped_column(  # NULL = free agent
         ForeignKey("teams.nba_team_id"), index=True
     )
+    position: Mapped[str]
     name: Mapped[str]
     birth_date: Mapped[date | None]
 
