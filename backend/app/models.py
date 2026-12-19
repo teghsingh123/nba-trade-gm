@@ -108,7 +108,7 @@ class Injury(Base):
     nba_player_id: Mapped[int] = mapped_column(ForeignKey("players.nba_player_id"), index=True)
     injury_type: Mapped[str]
     status: Mapped[InjuryStatus] = mapped_column(pg_enum(InjuryStatus, "injury_status"))
-    injury_date: Mapped[date]
+    injury_date: Mapped[date | None]  # NULL = not reported (injury reports often omit it)
     expected_return_date: Mapped[date | None]
     actual_return_date: Mapped[date | None]  # NULL = still injured
 

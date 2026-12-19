@@ -1,0 +1,100 @@
+player,team,injury_type,status,injury_date,expected_return_date,actual_return_date,source
+Aaron Wiggins,ATL,Achilles,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Mouhamed Gueye,ATL,Foot,out,,2027-01-07,,ESPN/Rotowire upd 2026-12-16
+CJ McCollum,ATL,Calf,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-15
+Jalen Johnson,ATL,Ankle sprain,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-14
+Asa Newell,ATL,Plantar plate tear (toe),out,,2027-03-17,,ESPN/Rotowire upd 2026-11-17
+Henri Veesaar,ATL,Torn ACL,out_for_season,,2027-07-01,,ESPN/Rotowire upd 2026-09-21
+Nolan Traore,BKN,Hamstring strain,out,,2027-01-27,,ESPN/Rotowire upd 2026-11-23
+Brandon Miller,CHA,Concussion symptoms,day_to_day,,2026-12-18,,ESPN/Rotowire upd 2026-12-18
+Coby White,CHA,Calf,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Kon Knueppel,CHA,Hamstring,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-10
+Noa Essengue,CHI,Neck,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Caleb Wilson,CHI,Hand,out,,2027-01-02,,ESPN/Rotowire upd 2026-12-16
+Nae'Qwan Tomlin,CLE,Back,out,,2027-01-06,,ESPN/Rotowire upd 2026-12-14
+Jett Howard,DAL,Knee,out,,2026-12-22,,ESPN/Rotowire upd 2026-12-18
+Sergio de Larrea,DAL,Knee,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Tarik Biberovic,DAL,Heel,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Kyrie Irving,DAL,Knee,out,,2026-12-22,,ESPN/Rotowire upd 2026-12-18
+P.J. Washington,DAL,Finger,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-16
+Dereck Lively II,DAL,Foot,out,,2026-12-22,,ESPN/Rotowire upd 2026-12-07
+Trevon Brazile,DEN,Thumb sprain,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-18
+Spencer Jones,DEN,Thumb,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-16
+Jalen Duren,DET,Hamstring,day_to_day,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Javonte Green,DET,Adductor,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Paul Reed,DET,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Cade Cunningham,DET,Knee,out,,2026-12-27,,ESPN/Rotowire upd 2026-12-10
+Taurean Prince,DET,Knee surgery,out,,2026-12-27,,ESPN/Rotowire upd 2026-11-24
+De'Anthony Melton,GSW,Knee,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Draymond Green,GSW,Abdomen,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Moses Moody,GSW,Knee,out,,2027-01-15,,ESPN/Rotowire upd 2026-12-10
+Jimmy Butler III,GSW,Knee,out,,2027-01-15,,ESPN/Rotowire upd 2026-12-10
+Steven Adams,HOU,Back,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Tyrese Haliburton,IND,Hamstring,out,,2027-01-09,,ESPN/Rotowire upd 2026-12-18
+Quenton Jackson,IND,Foot,out,,2027-03-02,,ESPN/Rotowire upd 2026-12-04
+Ben Sheppard,IND,Torn meniscus,out,,2027-01-02,,ESPN/Rotowire upd 2026-10-28
+Isaiah Jackson,LAC,Head contusion,day_to_day,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Bradley Beal,LAC,Knee,out,,2026-12-31,,ESPN/Rotowire upd 2026-10-14
+Jordan Miller,LAC,Torn rotator cuff,out,,2027-03-02,,ESPN/Rotowire upd 2026-08-26
+Matisse Thybulle,LAL,Undisclosed,day_to_day,,2026-12-18,,ESPN/Rotowire upd 2026-12-18
+Quinten Post,MEM,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Karim Lopez,MEM,Hamstring,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-15
+Ty Jerome,MEM,Hamstring strain,out,,2027-01-03,,ESPN/Rotowire upd 2026-12-10
+Cameron Boozer,MEM,Ankle,out,,2026-12-21,,ESPN/Rotowire upd 2026-11-23
+GG Jackson,MEM,Broken foot (fifth metatarsal),out,,2027-01-18,,ESPN/Rotowire upd 2026-11-17
+Davion Mitchell,MIA,Hamstring,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Caris LeVert,MIL,Knee,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Tyler Herro,MIL,Foot,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Nate Ament,MIL,Back,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Jaime Jaquez Jr.,MIL,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Myles Turner,MIL,MCL sprain,out,,2027-01-12,,ESPN/Rotowire upd 2026-11-30
+Terrence Shannon Jr.,MIN,Wrist,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-18
+Joan Beringer,MIN,Knee sprain,out,,2026-12-25,,ESPN/Rotowire upd 2026-12-16
+Donte DiVincenzo,MIN,Achilles,out,,2027-01-03,,ESPN/Rotowire upd 2026-12-07
+Anthony Edwards,MIN,Knee surgery,out,,2026-12-21,,ESPN/Rotowire upd 2026-10-29
+Bennedict Mathurin,NOP,Foot,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-17
+Karlo Matkovic,NOP,Achilles,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-17
+Mohamed Diawara,NYK,Calf,out,,2026-12-25,,ESPN/Rotowire upd 2026-12-18
+Landry Shamet,NYK,Calf,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-18
+Miles McBride,NYK,Groin,out,,2026-12-21,,ESPN/Rotowire upd 2026-12-18
+Jordan Clarkson,NYK,Foot,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-16
+Jaylin Williams,OKC,Back,day_to_day,,2026-12-18,,ESPN/Rotowire upd 2026-12-18
+Ajay Mitchell,OKC,Knee,day_to_day,,2026-12-18,,ESPN/Rotowire upd 2026-12-18
+Alex Caruso,OKC,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Jalen Williams,OKC,Ankle,out,,2027-03-02,,ESPN/Rotowire upd 2026-11-23
+Thomas Sorber,OKC,Knee surgery,out,,2027-01-31,,ESPN/Rotowire upd 2026-11-17
+Cason Wallace,OKC,Torn shoulder labrum,out,,2027-03-02,,ESPN/Rotowire upd 2026-10-30
+Chet Holmgren,OKC,Patellar tendon tear,out,,2027-01-02,,ESPN/Rotowire upd 2026-10-30
+Wendell Carter Jr.,ORL,Ankle sprain,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Noah Penda,ORL,Hamstring,out,,2027-01-06,,ESPN/Rotowire upd 2026-12-15
+Jonathan Isaac,ORL,Knee,out,,2026-12-29,,ESPN/Rotowire upd 2026-12-15
+Paolo Banchero,ORL,High ankle sprain,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-15
+Franz Wagner,ORL,Ankle,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-13
+Izaiyah Nelson,ORL,Ankle surgery,out,,2027-01-01,,ESPN/Rotowire upd 2026-12-10
+Ariel Hukporti,PHI,Ruptured Achilles,out_for_season,,2027-10-01,,ESPN/Rotowire upd 2026-10-06
+Luke Kennard,PHX,Back,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Dillon Brooks,PHX,Leg,day_to_day,,2026-12-18,,ESPN/Rotowire upd 2026-12-18
+Koa Peat,PHX,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Collin Gillespie,PHX,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Mark Williams,PHX,Torn shoulder labrum,out,,2027-02-03,,ESPN/Rotowire upd 2026-09-11
+Yang Hansen,POR,Ankle,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Jrue Holiday,POR,Shoulder,out,,2026-12-19,,ESPN/Rotowire upd 2026-12-18
+Damian Lillard,POR,Calf (blood clot review),out,,2027-01-02,,ESPN/Rotowire upd 2026-12-15
+Vit Krejci,POR,Fractured ankle,out,,2027-01-12,,ESPN/Rotowire upd 2026-11-11
+Shaedon Sharpe,POR,Torn meniscus,out,,2027-03-02,,ESPN/Rotowire upd 2026-08-24
+Keegan Murray,SAC,Ankle,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Ben Simmons,SAC,Torn Achilles,out_for_season,,2027-10-01,,ESPN/Rotowire upd 2026-10-21
+Jayden Quaintance,SAS,Knee,out,,2027-01-01,,ESPN/Rotowire upd 2026-12-14
+De'Aaron Fox,SAS,Hamstring strain,out,,2027-01-06,,ESPN/Rotowire upd 2026-12-14
+Keldon Johnson,SAS,Hamstring strain,out,,2027-01-01,,ESPN/Rotowire upd 2026-12-10
+Jakob Poeltl,TOR,Oblique,day_to_day,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Jamison Battle,TOR,Back,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Scottie Barnes,TOR,Knee,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-17
+Kawhi Leonard,TOR,Knee surgery,out,,2027-02-26,,ESPN/Rotowire upd 2026-12-17
+Trayce Jackson-Davis,TOR,Ankle,out,,2026-12-22,,ESPN/Rotowire upd 2026-12-07
+Darryn Peterson,UTA,Groin strain,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-15
+Josh Green,UTA,Ankle sprain,out,,2026-12-23,,ESPN/Rotowire upd 2026-12-05
+Anthony Davis,WAS,Back,out,,2026-12-20,,ESPN/Rotowire upd 2026-12-18
+Tristan Vukcevic,WAS,Hip,out,,2026-12-26,,ESPN/Rotowire upd 2026-12-02
+Justin Champagnie,WAS,Foot,out,,2027-02-25,,ESPN/Rotowire upd 2026-10-28
+Jamir Watkins,WAS,Torn ACL,out,,2027-04-02,,ESPN/Rotowire upd 2026-07-30

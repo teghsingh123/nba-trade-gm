@@ -10,16 +10,15 @@ Downloaded at run time into data/raw (git-ignored); not redistributed here.
 """
 
 import json
-import re
 import sys
-import unicodedata
 import urllib.request
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.config import REPO_ROOT
 from app.db import SessionLocal
-from app.models import Contract, ContractOption, Player
+from app.models import Contract, ContractOption
+from scripts.name_matching import normalize_name, player_ids_by_name
 
 SOURCE_URL = (
     "https://raw.githubusercontent.com/lblommesteyn/cap-lab/main/sources/"
@@ -34,7 +33,7 @@ NAME_ALIASES = {
 
 
 # ---------------------------------------------------------------------------
-# Download, and match names to players.
+# Download.
 # ---------------------------------------------------------------------------
 
 
@@ -43,19 +42,6 @@ def fetch_contracts(refresh: bool = False) -> dict:
         urllib.request.urlretrieve(SOURCE_URL, CACHE_FILE)
         print(f"Downloaded {CACHE_FILE.name}")
     return json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-
-
-def normalize_name(name: str) -> str:
-    """'Nikola Jokić' -> 'nikola jokic', 'Derrick Jones Jr.' -> 'derrick jones'."""
-    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    name = re.sub(r"[.'\-]", "", name)
-    name = re.sub(r"\b(jr|sr|ii|iii|iv)\b", "", name)
-    return " ".join(name.split())
-
-
-def player_ids_by_name(session) -> dict[str, int]:
-    """{normalized name: nba_player_id} for every player in your table."""
-    return {normalize_name(name): pid for pid, name in session.execute(select(Player.nba_player_id, Player.name))}
 
 
 # ---------------------------------------------------------------------------
