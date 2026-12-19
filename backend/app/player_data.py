@@ -4,7 +4,6 @@ The valuation package never touches the database; this module is the bridge.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
@@ -13,24 +12,12 @@ from sqlalchemy.orm import Session
 from app.models import Contract, Injury, Player, PlayerSeasonStats, Team
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
+from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
 from app.valuation.team_lens import TeamProfile
 
 SEASONS = 6  # contracts in the data run through 2031-32
 DEFAULT_AGE = 27  # for the rare player with no birth date
-
-
-@dataclass
-class PlayerInputs:
-    """One player, ready for the value model."""
-
-    nba_player_id: int
-    name: str
-    nba_team_id: int | None
-    age: int
-    skills: list[float]  # projected skill, one per season from CURRENT_SEASON
-    availability: list[float]  # one per season from CURRENT_SEASON
-    salaries: dict[int, int]  # {season: salary}; empty = no contract
 
 
 def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:

@@ -54,6 +54,10 @@ Things the first version gets wrong, to fix later:
 - **No team control after rookie contracts.** A player counts as gone once his
   contract ends, but teams keep young players through restricted free agency.
   So rebuilding teams undervalue young players on rookie deals.
+- **No scarcity for young stars.** The model assumes any fairly paid player
+  could be replaced at a fair price, so a 24-year-old near-All-Star on a max
+  extension (Chet Holmgren) shows little value: even a rebuilding team
+  declines him for free.
 - **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
 - **The age curve stops at 34**, so a 40-year-old declines like a 34-year-old.
 - **The numbers are starting guesses** (age curve, star premium, team
