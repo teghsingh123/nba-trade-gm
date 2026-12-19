@@ -2,17 +2,20 @@
 
 Run from the backend folder:  uv run python -m scripts.show_skill
 Optionally name players:      uv run python -m scripts.show_skill "Cooper Flagg" "Stephen Curry"
-Named players also get a projection for the next few seasons.
+Named players also get a projection for the next few seasons, and, if
+injured, how much of each season they're available.
 """
 
 import sys
 from collections import defaultdict
+from datetime import date
 
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import Player, PlayerSeasonStats
+from app.models import Injury, Player, PlayerSeasonStats
 from app.valuation.aging import age_in_season, project_skill
+from app.valuation.availability import availability_by_season
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
 
 PROJECTION_SEASONS = 5
@@ -26,6 +29,11 @@ def main() -> None:
             lines_by_player[s.nba_player_id].append(
                 SeasonLine(s.season, s.games_played, s.minutes_per_game, s.pie)
             )
+        # Current injuries only (no actual return yet).
+        injuries = {
+            i.nba_player_id: i
+            for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
+        }
 
     ratings = {name: skill_rating(lines_by_player[p.nba_player_id]) for name, p in players.items()}
     ranked = sorted(ratings.items(), key=lambda kv: kv[1], reverse=True)
@@ -48,6 +56,14 @@ def main() -> None:
         age = age_in_season(player.birth_date, CURRENT_SEASON)
         projection = project_skill(ratings[name], age, PROJECTION_SEASONS)
         print(f"{name:<28} {age:>3}  " + "  ".join(f"  {v:.3f}" for v in projection))
+
+        injury = injuries.get(player.nba_player_id)
+        if injury is not None:
+            available = availability_by_season(
+                injury.expected_return_date, date.today(), PROJECTION_SEASONS
+            )
+            label = f"  {injury.injury_type}, back {injury.expected_return_date}"
+            print(f"{label:<33}" + "  ".join(f"  {v:.2f} " for v in available))
 
 
 if __name__ == "__main__":
