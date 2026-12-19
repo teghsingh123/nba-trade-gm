@@ -23,7 +23,7 @@ SECONDS_BETWEEN_REQUESTS = 1.0
 
 
 # ---------------------------------------------------------------------------
-# Part 1 (set up for you): download rosters, with a saved copy on disk.
+# Download rosters, with a saved copy on disk.
 #
 # The NBA stats site is slow and blocks clients that send requests too fast.
 # So we pause between the 30 requests, and save the result to a "cache" file.
@@ -56,7 +56,7 @@ def fetch_rosters(refresh: bool = False) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Part 2 (yours): turn each raw dict into a Player and save it.
+# Turn each raw dict into a Player and save it.
 # ---------------------------------------------------------------------------
 
 

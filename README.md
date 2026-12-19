@@ -27,6 +27,14 @@ uv run alembic upgrade head     # create/update the database tables
 uv run python -m scripts.check_db
 ```
 
+## Data sources & credits
+
+- **Teams, rosters, player info:** [nba_api](https://github.com/swar/nba_api)
+- **Contracts:** courtesy of [cap-lab](https://github.com/lblommesteyn/cap-lab)
+  by lblommesteyn, compiled from [Basketball-Reference](https://www.basketball-reference.com/contracts/players.html).
+  Downloaded at run time and not redistributed in this repo.
+- **Team directions:** my own judgment, in `data/team_directions.csv`
+
 ## Status
 
 - [x] Step 1: database tables (teams, players, contracts, injuries)
