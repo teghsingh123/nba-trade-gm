@@ -16,7 +16,7 @@ from dataclasses import dataclass
 CURRENT_SEASON = 2026  # 2026-27
 
 PRIOR_PIE = 0.08  # where unknown players start: a bit below average (~0.10)
-PRIOR_MINUTES = 500  # how strongly to pull toward PRIOR_PIE
+PRIOR_MINUTES = 250  # how strongly to pull toward PRIOR_PIE (500 pulled proven stars down too much)
 
 # How much one minute counts, by how many seasons ago it was played.
 # 0 = this season, 1 = last season. Older seasons aren't used.
