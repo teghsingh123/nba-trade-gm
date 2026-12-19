@@ -38,8 +38,23 @@ uv run python -m scripts.check_db
 ## Status
 
 - [x] Step 1: database tables (teams, players, contracts, injuries)
-- [ ] Step 2: load rosters, contracts, injuries
-- [ ] Step 3: first value formula
+- [x] Step 2: load rosters, contracts, injuries, stats
+- [ ] Step 3: first value formula (player value and team lens done)
 - [ ] Step 4: `POST /trades` endpoint
 - [ ] Step 5: React trade builder page
 - [ ] Step 6: tests + deploy
+
+## Known limits of the value model
+
+Things the first version gets wrong, to fix later:
+
+- **PIE is lopsided.** It underrates high-scoring guards and wings (Mitchell,
+  Booker) and overrates rebounders (Duren). Blend in a scoring stat such as
+  true shooting % with usage.
+- **No team control after rookie contracts.** A player counts as gone once his
+  contract ends, but teams keep young players through restricted free agency.
+  So rebuilding teams undervalue young players on rookie deals.
+- **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
+- **The age curve stops at 34**, so a 40-year-old declines like a 34-year-old.
+- **The numbers are starting guesses** (age curve, star premium, team
+  weights). Test them against real past trades.

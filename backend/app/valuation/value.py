@@ -61,12 +61,13 @@ def season_surplus(skill: float, available: float, salary: int, fraction_left: f
         same first player, but half the season left
             -> +34.7M
     """
-        
-    diff = max(skill - REPLACEMENT_PIE, 0.0)
-    on_court_value = diff ** STAR_POWER * DOLLARS_PER_PIE * available
-    surplus = (on_court_value - salary) * fraction_left
+    return (on_court_value(skill, available) - salary) * fraction_left
 
-    return surplus
+
+def on_court_value(skill: float, available: float) -> float:
+    """What a player's play is worth over a full season, in dollars (before salary)."""
+    diff = max(skill - REPLACEMENT_PIE, 0.0)
+    return diff ** STAR_POWER * DOLLARS_PER_PIE * available
 
 
 def surplus_by_season(
