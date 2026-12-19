@@ -4,7 +4,7 @@ These use made-up players, not the database, so they don't change when the
 data is refreshed. Run from the backend folder:  uv run pytest
 """
 
-from app.valuation.aging import AGE_CHANGE, FLOOR_SKILL, project_skill
+from app.valuation.aging import FLOOR_SKILL, project_skill
 
 def test_young_player_improves():
     skills = project_skill(0.10, 20, 3)
