@@ -1,4 +1,4 @@
-"""Database tables: teams, players, contracts, injuries.
+"""Database tables: teams, players, contracts, injuries, player season stats.
 
 These models are the source of truth for the schema. Alembic reads them to
 generate migrations.
@@ -114,4 +114,24 @@ class Injury(Base):
 
     __table_args__ = (
         CheckConstraint("expected_return_date >= injury_date", name="return_after_injury"),
+    )
+
+
+class PlayerSeasonStats(Base):
+    """One player's stats for one season (from nba_api's advanced stats)."""
+
+    __tablename__ = "player_season_stats"
+
+    # Two-column primary key: one row per (player, season), never two.
+    nba_player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.nba_player_id"), primary_key=True
+    )
+    season: Mapped[int] = mapped_column(primary_key=True)  # 2026 means 2026-27
+    games_played: Mapped[int]
+    minutes_per_game: Mapped[float]
+    pie: Mapped[float]  # Player Impact Estimate: share of game production, ~0.10 is average
+
+    __table_args__ = (
+        CheckConstraint("games_played >= 0", name="games_non_negative"),
+        CheckConstraint("minutes_per_game >= 0", name="minutes_non_negative"),
     )
