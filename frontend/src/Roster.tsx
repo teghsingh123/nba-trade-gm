@@ -10,40 +10,20 @@
 //  Jimmy Butler III   F         37   $56.8M   1      Knee
 //  Stephen Curry      G         38   $62.6M   3        <- bold = selected
 
-import { useEffect, useState } from "react"
-import { getRoster, type RosterPlayer } from "./api"
+import { useState } from "react"
+import { type RosterPlayer } from "./api"
+import { formatSalary } from "./format"
+import { useRoster } from "./useRoster"
 
 // Player photos come from the NBA's own website, by player id.
 const PHOTO_URL = "https://cdn.nba.com/headshots/nba/latest/260x190/"
 
 export default function Roster({ team }: { team: string }) {
-    // What the last request brought back, and for WHICH team. Remembering the
-    // team lets us work out "still loading" instead of storing it separately.
-    const [loaded, setLoaded] = useState<{ team: string; players: RosterPlayer[]; error: string | null } | null>(null)
+    const { loading, players, error } = useRoster(team)
     const [selectedId, setSelectedId] = useState<number | null>(null)
 
-    useEffect(() => {
-        // If the team changes before this request finishes, `ignore` makes sure
-        // the old team's answer can't overwrite the new one when it arrives late.
-        let ignore = false
-        getRoster(team)
-            .then((players) => {
-                if (!ignore) setLoaded({ team, players, error: null })
-            })
-            .catch((e: Error) => {
-                if (!ignore) setLoaded({ team, players: [], error: e.message })
-            })
-        // A function returned from useEffect runs when the effect is replaced
-        // (here: when `team` changes) or the component disappears.
-        return () => {
-            ignore = true
-        }
-    }, [team])
-
-    // Still loading = we have nothing yet, or what we have is for another team.
-    if (loaded === null || loaded.team !== team) return <p>Loading roster...</p>
-    if (loaded.error) return <p className="bad">Could not load the roster: {loaded.error}</p>
-    const players = loaded.players
+    if (loading) return <p>Loading roster...</p>
+    if (error) return <p className="bad">Could not load the roster: {error}</p>
     if (players.length === 0) return <p>No players found.</p>
 
     // The clicked player, or the first one if nothing is clicked yet (or the
@@ -136,14 +116,6 @@ function PlayerCard({ player }: { player: RosterPlayer }) {
             </tbody>
         </table>
     )
-}
-
-function formatSalary(salary: number | null): string {
-    if (salary === null) {
-        return "-"
-    }
-
-    return `$${(salary / 1_000_000).toFixed(1)}M`
 }
 
 /** "2027-01-15" -> "Jan 15". Built from the parts so the time zone can't shift the day. */

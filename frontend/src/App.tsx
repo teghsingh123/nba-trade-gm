@@ -46,7 +46,7 @@ export default function App() {
   }
 
   if (screen === "office" && myTeam) {
-    return <FrontOffice team={myTeam} onExit={() => setScreen("start")} />
+    return <FrontOffice team={myTeam} teams={teams} onExit={() => setScreen("start")} />
   }
 
   // The start screen

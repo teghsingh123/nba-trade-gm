@@ -43,7 +43,9 @@ def main() -> None:
             team = Team(
                 nba_team_id=t["id"],
                 abbreviation=t["abbreviation"],
-                city=t["city"],
+                # The name people know, taken from the full name: nba_api's "city" is
+                # the real city, which for GSW is "San Francisco", not "Golden State".
+                city=t["full_name"].removesuffix(" " + t["nickname"]),
                 nickname=t["nickname"],
                 direction=strategy["direction"],
                 cutting_salary=strategy["cutting_salary"],

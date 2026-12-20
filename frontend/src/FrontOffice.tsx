@@ -3,20 +3,23 @@
 
 import { useState } from "react"
 import { teamLogoUrl, type Team } from "./api"
+import ProposeTrade from "./ProposeTrade"
 import Roster from "./Roster"
 
 type MenuItem = { id: string; label: string; ready: boolean }
 
 const MENU: MenuItem[] = [
     { id: "roster", label: "Roster", ready: true },
-    { id: "trade", label: "Propose Trade", ready: false },
+    { id: "trade", label: "Propose Trade", ready: true },
     { id: "trade-finder", label: "Trade Finder", ready: false },
     { id: "player-finder", label: "Player Finder", ready: false },
     { id: "free-agents", label: "Free Agents", ready: false },
     { id: "league", label: "League", ready: false },
 ]
 
-export default function FrontOffice({ team, onExit }: { team: Team; onExit: () => void }) {
+type Props = { team: Team; teams: Team[]; onExit: () => void }
+
+export default function FrontOffice({ team, teams, onExit }: Props) {
     const [current, setCurrent] = useState("roster")
 
     return (
@@ -54,6 +57,7 @@ export default function FrontOffice({ team, onExit }: { team: Team; onExit: () =
             <hr />
 
             {current === "roster" && <Roster team={team.abbreviation} />}
+            {current === "trade" && <ProposeTrade myTeam={team} teams={teams} />}
         </>
     )
 }
