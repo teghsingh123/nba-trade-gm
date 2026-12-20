@@ -1,0 +1,64 @@
+"""Tests for the team lens (app/valuation/team_lens.py): one player, different teams."""
+
+from datetime import date
+
+import pytest
+
+from app.models import TeamDirection
+from app.valuation.team_lens import TeamProfile, value_to_team
+
+M = 1_000_000
+PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
+
+# An aging star on a short, big contract.
+OLD_STAR = dict(skills=[0.17, 0.16, 0.15], availability=[1.0, 1.0, 1.0], salaries={2026: 45 * M, 2027: 45 * M})
+# A solid but not star-level player on an expensive deal.
+EXPENSIVE_STARTER = dict(skills=[0.12, 0.12], availability=[1.0, 1.0], salaries={2026: 30 * M, 2027: 30 * M})
+
+
+def value_for(player: dict, team: TeamProfile) -> float:
+    return value_to_team(player["skills"], player["availability"], player["salaries"], PRESEASON, team)
+
+
+def test_contender_values_old_star_more_than_tanking_team():
+    contending = TeamProfile("CON", TeamDirection.CONTENDING)
+    tanking = TeamProfile("TNK", TeamDirection.TANKING)
+    assert value_for(OLD_STAR, contending) > value_for(OLD_STAR, tanking)
+
+
+def test_win_now_directions_value_old_star_more_the_more_win_now_they_are():
+    # Ordered from "future" to "now": each should value the old star at least as much as the one before.
+    order = [
+        TeamDirection.TANKING,
+        TeamDirection.REBUILDING,
+        TeamDirection.SELLING,
+        TeamDirection.RETOOLING,
+        TeamDirection.BUYING,
+        TeamDirection.CONTENDING,
+        TeamDirection.ALL_IN,
+    ]
+    values = [value_for(OLD_STAR, TeamProfile("X", d)) for d in order]
+    assert values == sorted(values)
+
+
+def test_cutting_salary_team_values_expensive_player_less():
+    normal = TeamProfile("A", TeamDirection.RETOOLING)
+    cutting = TeamProfile("B", TeamDirection.RETOOLING, cutting_salary=True)
+    assert value_for(EXPENSIVE_STARTER, cutting) < value_for(EXPENSIVE_STARTER, normal)
+
+
+def test_star_hunting_team_values_a_star_more():
+    normal = TeamProfile("A", TeamDirection.REBUILDING)
+    hunting = TeamProfile("B", TeamDirection.REBUILDING, star_hunting=True)
+    assert value_for(OLD_STAR, hunting) > value_for(OLD_STAR, normal)
+
+
+def test_star_hunting_does_not_change_a_non_star():
+    normal = TeamProfile("A", TeamDirection.REBUILDING)
+    hunting = TeamProfile("B", TeamDirection.REBUILDING, star_hunting=True)
+    assert value_for(EXPENSIVE_STARTER, hunting) == pytest.approx(value_for(EXPENSIVE_STARTER, normal))
+
+
+def test_player_with_no_contract_is_worth_nothing():
+    free_agent = dict(skills=[0.20, 0.20], availability=[1.0, 1.0], salaries={})
+    assert value_for(free_agent, TeamProfile("X", TeamDirection.ALL_IN)) == 0.0
