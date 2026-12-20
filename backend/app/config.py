@@ -25,5 +25,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-haiku-5-5"
 
+    # Web pages allowed to call this API from a browser (CORS). The default is
+    # the Vite dev server; add the real site's address when you deploy.
+    # In .env, write it as a JSON list: FRONTEND_ORIGINS=["https://example.com"]
+    frontend_origins: list[str] = ["http://localhost:5173"]
+
 
 settings = Settings()

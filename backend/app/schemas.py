@@ -14,6 +14,7 @@ from typing import Literal
 
 
 class TeamOut(BaseModel):
+    nba_team_id: int  # also used for the team's logo address
     abbreviation: str
     city: str
     nickname: str

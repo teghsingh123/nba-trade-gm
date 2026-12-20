@@ -63,7 +63,7 @@ def test_health(client):
 def test_teams_lists_all_30(client):
     teams = client.get("/teams").json()
     assert len(teams) == 30
-    assert {"abbreviation", "city", "nickname", "direction"} == set(teams[0])
+    assert {"nba_team_id", "abbreviation", "city", "nickname", "direction"} == set(teams[0])
 
 
 def test_roster_includes_curry(client):

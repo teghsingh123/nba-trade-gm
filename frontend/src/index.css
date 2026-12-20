@@ -1,0 +1,45 @@
+/* Plain and simple: mostly the browser's own look. */
+
+body {
+  font-family: Verdana, Arial, sans-serif;
+  font-size: 14px;
+  max-width: 900px;
+  margin: 20px auto;
+  padding: 0 10px;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border: 1px solid #999;
+  padding: 3px 8px;
+  text-align: left;
+}
+
+/* the "pick your team" screen: 6 columns, so 30 teams make 5 rows */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.team-grid button {
+  padding: 10px 4px;
+}
+
+@media (max-width: 600px) {
+  .team-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.good {
+  color: green;
+}
+
+.bad {
+  color: #c00;
+}

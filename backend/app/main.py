@@ -8,9 +8,11 @@ from collections.abc import Iterator
 from datetime import date
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import SessionLocal
 from app.models import Injury, Player, Team
 from app.player_data import load_players, load_teams
@@ -30,6 +32,16 @@ from app.ai_gm import gm_reply
 
 
 app = FastAPI(title="NBA Trade GM", version="0.1.0")
+
+# CORS: a browser only lets a page call an API on a DIFFERENT address (the React
+# page on :5173 calling this API on :8000) if the API says that page is allowed.
+# This middleware adds that permission to every response.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.frontend_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 def get_session() -> Iterator[Session]:
     """One database session per request, closed when the request is done.
@@ -52,7 +64,7 @@ def list_teams(session: Session = Depends(get_session)):
     """All 30 teams, with their direction."""
     teams = session.scalars(select(Team).order_by(Team.abbreviation))
     return [
-        TeamOut(abbreviation=t.abbreviation, city=t.city, nickname=t.nickname, direction=t.direction.value)
+        TeamOut(nba_team_id=t.nba_team_id, abbreviation=t.abbreviation, city=t.city, nickname=t.nickname, direction=t.direction.value)
         for t in teams
     ]
 
