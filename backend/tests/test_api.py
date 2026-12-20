@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app.config import settings
 from app.db import SessionLocal
 from app.main import app
 
@@ -31,6 +32,17 @@ def client() -> TestClient:
     except Exception:
         pytest.skip("database is not running (start it with docker)")
     return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def no_claude(monkeypatch):
+    """Never call Claude from tests, even if .env has a key: it costs money and
+    gives a different sentence every time. With no key, the GM uses the fallback.
+
+    autouse=True: every test in this file gets this without asking for it.
+    monkeypatch: changes a value for one test only, then puts it back.
+    """
+    monkeypatch.setattr(settings, "anthropic_api_key", None)
 
 
 def trade(team_a: str, a_sends: list[int], team_b: str, b_sends: list[int]) -> dict:
@@ -101,6 +113,21 @@ def test_giving_away_a_star_for_nothing_is_declined(client):
     assert gsw["accepts"] is False
 
 
+def test_team_b_gm_replies_with_fallback(client):
+    """Only team B has an AI GM; with no key its reply comes from the template."""
+    body = client.post("/trades", json=trade("GSW", [CURRY], "UTA", [])).json()
+    assert body["gm_source"] == "fallback"
+    assert body["gm_message"].startswith("We'll pass")  # UTA declines
+    assert "Stephen Curry" in body["gm_message"]
+
+
+def test_gm_speaks_for_team_b_not_team_a(client):
+    """GSW (team A) accepts Davis-for-nothing; WAS (team B) accepts too, and the reply is WAS's."""
+    body = client.post("/trades", json=trade("GSW", [], "WAS", [ANTHONY_DAVIS])).json()
+    # WAS's salary-dump sentence, not GSW's "Getting Anthony Davis for nothing" one
+    assert body["gm_message"].startswith("Deal. We're happy to move Anthony Davis")
+
+
 # --- POST /trades: bad requests ---------------------------------------------
 
 
@@ -109,8 +136,13 @@ def test_same_team_on_both_sides_is_400(client):
     assert response.status_code == 400
 
 
+def test_empty_trade_is_400(client):
+    response = client.post("/trades", json=trade("GSW", [], "UTA", []))
+    assert response.status_code == 400
+
+
 def test_unknown_team_is_404(client):
-    response = client.post("/trades", json=trade("XYZ", [], "GSW", []))
+    response = client.post("/trades", json=trade("XYZ", [], "GSW", [CURRY]))  # only ONE thing wrong
     assert response.status_code == 404
     assert "XYZ" in response.json()["detail"]
 

@@ -17,5 +17,10 @@ class Settings(BaseSettings):
 
     database_url: str
 
+    # The AI GM. With no key, the app still works: it explains trades with a
+    # plain template instead of Claude (see app/ai_gm.py).
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+
 
 settings = Settings()

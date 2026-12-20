@@ -10,6 +10,8 @@ from datetime import date
 
 from pydantic import BaseModel
 
+from typing import Literal
+
 
 class TeamOut(BaseModel):
     abbreviation: str
@@ -57,3 +59,5 @@ class TeamVerdictOut(BaseModel):
 class TradeResult(BaseModel):
     team_a: TeamVerdictOut
     team_b: TeamVerdictOut
+    gm_message: str
+    gm_source: Literal["ai", "fallback"]

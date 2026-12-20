@@ -1,0 +1,237 @@
+"""The AI GM: the other team's GM explains its answer to a trade, in plain English.
+
+Who decides what:
+  - The value model (app/valuation/) DECIDES: accept or decline. It's plain
+    Python, so it's fast, free, testable, and gives the same answer every time.
+  - Claude EXPLAINS that decision, like a real GM talking to the other GM. It
+    gets the verdict's numbers up front, and a TOOL it can call to look up any
+    player in the trade (age, contract, injury...) when it wants a reason.
+
+A "tool" is a Python function Claude is allowed to ask us to run. Claude never
+runs code itself: it replies "please call get_player_profile(201939)", the SDK
+runs our function, sends the result back, and Claude continues. The SDK's
+"tool runner" does that back-and-forth loop for us.
+
+If Claude can't be reached (no API key, network down, out of credit...), the
+GM falls back to a plain template sentence, so the site never breaks.
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+import anthropic
+from anthropic import beta_tool
+
+from app.config import settings
+from app.valuation.player import PlayerInputs
+from app.valuation.team_lens import TeamProfile, value_to_team
+from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict
+from app.valuation.skill import CURRENT_SEASON
+
+log = logging.getLogger(__name__)
+
+MAX_TOOL_ROUNDS = 4  # a safety cap: Claude may look up at most a few players before answering
+M = 1_000_000
+
+SYSTEM_PROMPT = """\
+You are the general manager of an NBA team. Another team's GM has proposed a \
+trade, and you are replying to them directly, in first person, like a real GM \
+on a phone call: confident, friendly, a bit of personality, no jargon.
+
+Your front office has already run the numbers and the decision is final. You \
+will be told whether you ACCEPT or DECLINE. Never change it or hint that you \
+might.
+
+Explain the decision in 2 to 4 sentences. Give the real reason: which player \
+you value and why (age, contract, injury, timeline for your team's direction). \
+Call get_player_profile for a player when you need a fact about him. Only use \
+facts from the verdict or from the tool: never invent stats, injuries or \
+contract details. Talk about value in plain words ("too much money for too many \
+years"), not raw dollar figures. Plain text only, no lists or markdown.\
+"""
+
+DIRECTION_MEANING = {  # what each direction means, in words Claude can use
+    "tanking": "losing on purpose for a high draft pick; only the future matters",
+    "rebuilding": "building around young players; the future matters most",
+    "selling": "trading veterans for future assets",
+    "retooling": "staying competitive while getting younger",
+    "buying": "adding players to make the playoffs this season",
+    "contending": "trying to win the title soon",
+    "all_in": "going for the title this season at any cost",
+}
+
+
+@dataclass
+class GMReply:
+    message: str
+    source: Literal["ai", "fallback"]  # "ai" (Claude wrote it) or "fallback" (the template wrote it)
+
+
+def gm_reply(
+    gm_team: TeamProfile,
+    verdict: TeamVerdict,
+    players_in_trade: list[PlayerInputs],
+    today: date,
+) -> GMReply:
+    """The GM's answer to a trade: Claude's explanation, or the template if Claude fails."""
+    if not settings.anthropic_api_key:
+        return GMReply(fallback_explanation(verdict), "fallback")
+    try:
+        return GMReply(_ask_claude(gm_team, verdict, players_in_trade, today), "ai")
+    except (anthropic.APIError, AIGMError) as e:
+        # Log the reason for us, but the visitor just gets the template answer.
+        log.warning("AI GM unavailable, using fallback: %s", e)
+        return GMReply(fallback_explanation(verdict), "fallback")
+
+
+class AIGMError(Exception):
+    """Claude answered, but not with something we can show (refused, cut off, empty)."""
+
+
+def _ask_claude(
+    gm_team: TeamProfile,
+    verdict: TeamVerdict,
+    players_in_trade: list[PlayerInputs],
+    today: date,
+) -> str:
+    players = {p.nba_player_id: p for p in players_in_trade}
+
+    # The tool is defined INSIDE this function so it can see `players`, `gm_team`
+    # and `today` for this one trade (a "closure").
+    #
+    # @beta_tool turns the function into a tool Claude can call. The SDK builds
+    # the tool's description from the docstring and its input schema from the
+    # type hints, so the docstring is written FOR CLAUDE: it's how Claude knows
+    # what the tool does and when to use it.
+    @beta_tool
+    def get_player_profile(nba_player_id: int) -> str:
+        """Look up one player in this trade: age, contract, injury outlook and
+        projected skill by season, and his total value to your team.
+
+        Args:
+            nba_player_id: The player's id, from the trade verdict.
+        """
+        player = players.get(nba_player_id)
+        if player is None:
+            return json.dumps({"error": f"No player with id {nba_player_id} is in this trade."})
+        return json.dumps(player_profile(player, gm_team, today))
+
+    client = anthropic.Anthropic(
+        api_key=settings.anthropic_api_key,
+        timeout=30.0,  # seconds; a visitor shouldn't wait longer than this
+        max_retries=1,
+    )
+    runner = client.beta.messages.tool_runner(
+        model=settings.anthropic_model,
+        max_tokens=4000,
+        output_config={"effort": "low"},  # a short explanation, not a hard problem
+        system=SYSTEM_PROMPT,
+        tools=[get_player_profile],
+        max_iterations=MAX_TOOL_ROUNDS,
+        messages=[{"role": "user", "content": _trade_brief(gm_team, verdict, players_in_trade)}],
+    )
+    final = runner.until_done()  # runs the whole loop: Claude -> tool -> Claude -> ... -> answer
+
+    if final.stop_reason != "end_turn":  # refused, hit max_tokens, or still wanted a tool
+        raise AIGMError(f"stopped with {final.stop_reason}")
+    text = "".join(block.text for block in final.content if block.type == "text").strip()
+    if not text:
+        raise AIGMError("empty answer")
+    return text
+
+
+def _trade_brief(gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: list[PlayerInputs]) -> str:
+    """The first message Claude sees: who it is, the trade, and the decision."""
+    ids = {p.name: p.nba_player_id for p in players_in_trade}
+    direction = gm_team.direction.value
+    brief = {
+        "your_team": gm_team.abbreviation,
+        "your_direction": f"{direction} ({DIRECTION_MEANING.get(direction, direction)})",
+        "decision": "ACCEPT" if verdict.accepts else "DECLINE",
+        "you_would_get": [{"nba_player_id": ids[p.name], "name": p.name, "value_to_you": round(p.value)} for p in verdict.gets],
+        "you_would_give": [{"nba_player_id": ids[p.name], "name": p.name, "value_to_you": round(p.value)} for p in verdict.gives],
+        "net_value_to_you": round(verdict.net),
+        "minimum_net_to_accept": ACCEPT_MARGIN,
+    }
+    return "Here is the proposed trade and your front office's verdict:\n" + json.dumps(brief, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# TODO(you): the two functions below. See the task in the chat.
+# ---------------------------------------------------------------------------
+
+
+def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> dict:
+    """What the GM can learn about one player: a JSON-ready dict (plain str/int/float/list/dict values)."""
+
+    value = round(value_to_team(player.skills, player.availability, player.salaries, today, gm_team))
+
+    seasons = []
+
+    for i in range(len(player.skills)):
+        season = CURRENT_SEASON + i
+        skill = round(player.skills[i], 3)
+        level = "star" if skill >= 0.15 else "starter" if skill >= 0.10 else "rotation" if skill >= 0.07 else "bench"
+        available = round(player.availability[i] * 100)
+        salary = player.salaries.get(season)
+
+        if salary is None:
+            break
+
+        seasons.append({"season":season, "skill": skill, "level": level, "available": available, "salary": salary,})
+    
+    return {
+        "name": player.name,
+        "age": player.age,
+        "contract_years_left": len(player.salaries),
+        "value_to_your_team": value,
+        "seasons": seasons,
+        "cutting_salary": gm_team.cutting_salary,
+        "star_hunting": gm_team.star_hunting,
+    }
+
+
+def fallback_explanation(verdict: TeamVerdict) -> str:
+    """The GM's answer without Claude: a plain sentence or two built from the verdict's numbers."""
+
+    def format_names(names: list[str]) -> str:
+        if len(names) > 2:
+            return f"{', '.join(names[:-1])}, and {names[-1]}"
+        
+        if len(names) == 2:
+            return f"{names[0]} and {names[1]}"
+        
+        return names[0] if names else ""
+
+    gets_formatted = format_names([player.name for player in verdict.gets])
+    gives_formatted = format_names([player.name for player in verdict.gives])
+    amount = f"${abs(verdict.net) / M:.1f}M"  # e.g. "$25.7M"; the sentence says gain or cost
+
+    if verdict.accepts:
+
+        if not verdict.gets:
+            # salary dump: happy to move the players we give away
+            return f"Deal. We're happy to move {gives_formatted}; clearing that contract is worth {amount} to us."
+        
+        if not verdict.gives:
+            # a free player
+            return f"Deal. Getting {gets_formatted} for nothing is worth {amount} to us."
+        
+        # normal accept: what we get is worth more than what we give
+        return f"Deal. Getting {gets_formatted} is worth {amount} more to us than {gives_formatted}."
+
+    if not verdict.gets:
+        
+        # decline, nothing back
+        return f"We'll pass. We'd be giving up {gives_formatted} and getting nothing back."
+    
+    if not verdict.gives:
+        
+        # decline a free player: his contract costs more than he's worth to us
+        return f"We'll pass, even for free. Taking on {gets_formatted} would cost us {amount} in value."
+    
+    # normal decline: we'd lose value
+    return f"We'll pass. Giving up {gives_formatted} for {gets_formatted} would cost us {amount} in value."

@@ -59,6 +59,12 @@ Things the first version gets wrong, to fix later:
   extension (Chet Holmgren) shows little value: even a rebuilding team
   declines him for free.
 - **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
+- **Healthy players are assumed to play every game.** Availability only counts
+  days on the injury report, so Jimmy Butler (38 of 82 games in 2025-26) and
+  Stephen Curry (43) look like 82-game players once healthy, which flatters
+  older, injury-prone stars. Scale availability by each player's recent
+  games-played rate (`games_played` is already in `player_season_stats`).
+  The expected return date is also only an estimate from the injury report.
 - **The age curve stops at 34**, so a 40-year-old declines like a 34-year-old.
 - **The numbers are starting guesses** (age curve, star premium, team
   weights). Test them against real past trades.

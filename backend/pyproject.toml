@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.23.0",
     "fastapi>=0.168.3",
     "nba-api>=1.12.0",
     "psycopg[binary]>=3.3.10",

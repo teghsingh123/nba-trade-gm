@@ -26,6 +26,7 @@ from app.schemas import (
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
+from app.ai_gm import gm_reply
 
 
 app = FastAPI(title="NBA Trade GM", version="0.1.0")
@@ -101,8 +102,6 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
     players = load_players(session, today)
     teams_by_abbreviation = {t.abbreviation: (tid, t) for tid, t in load_teams(session).items()}
 
-
-
     # team checks
 
     a_abbr = trade.team_a.upper()
@@ -110,6 +109,10 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
 
     if a_abbr == b_abbr:
         raise HTTPException(status_code=400, detail="A team can't trade with itself")
+
+    #empty trade check
+    if not trade.team_a_sends and not trade.team_b_sends:
+        raise HTTPException(status_code=400, detail="A trade cannot be empty")
 
     for abbr in (a_abbr, b_abbr):
         if abbr not in teams_by_abbreviation:
@@ -158,8 +161,12 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
         )
 
     verdict_a, verdict_b = judge_trade(team_a, a_sends, team_b, b_sends, today)
+    
+    reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today)
 
     return TradeResult(
         team_a=to_out(verdict_a),
-        team_b=to_out(verdict_b)
+        team_b=to_out(verdict_b),
+        gm_message=reply.message,
+        gm_source=reply.source,
     )
