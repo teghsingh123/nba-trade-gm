@@ -92,7 +92,7 @@ def main() -> None:
                     waived += 1
                     continue
                 name = NAME_ALIASES.get(entry["player"], entry["player"])
-                pid = ids.get(normalize_name(name))
+                pid = ids.get(normalize_name(name)) # type: ignore
                 if pid is None:
                     unmatched.append(f"{entry['player']} ({team})")
                     continue

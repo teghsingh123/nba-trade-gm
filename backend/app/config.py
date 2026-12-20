@@ -17,8 +17,11 @@ class Settings(BaseSettings):
 
     database_url: str
 
-    # The AI GM. With no key, the app still works: it explains trades with a
-    # plain template instead of Claude (see app/ai_gm.py).
+    # The AI GM (see app/ai_gm.py). Credentials: on your own machine, sign in
+    # once with `ant auth login` and no key is needed; on a server, set
+    # ANTHROPIC_API_KEY. With neither, or with ai_gm_enabled off, trades are
+    # explained with a plain template instead of Claude.
+    ai_gm_enabled: bool = True
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-haiku-5-5"
 

@@ -36,13 +36,14 @@ def client() -> TestClient:
 
 @pytest.fixture(autouse=True)
 def no_claude(monkeypatch):
-    """Never call Claude from tests, even if .env has a key: it costs money and
-    gives a different sentence every time. With no key, the GM uses the fallback.
+    """Never call Claude from tests, even if you're signed in or .env has a key:
+    it costs money and gives a different sentence every time. With the AI GM
+    switched off, the GM uses the template fallback.
 
     autouse=True: every test in this file gets this without asking for it.
     monkeypatch: changes a value for one test only, then puts it back.
     """
-    monkeypatch.setattr(settings, "anthropic_api_key", None)
+    monkeypatch.setattr(settings, "ai_gm_enabled", False)
 
 
 def trade(team_a: str, a_sends: list[int], team_b: str, b_sends: list[int]) -> dict:

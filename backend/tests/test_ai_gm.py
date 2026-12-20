@@ -100,8 +100,8 @@ def test_profile_with_no_contract():
 # --- gm_reply: when Claude is or isn't available ------------------------------
 
 
-def test_no_key_uses_fallback(monkeypatch):
-    monkeypatch.setattr(settings, "anthropic_api_key", None)
+def test_switched_off_uses_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "ai_gm_enabled", False)
     reply = gm_reply(TEAM, verdict(["A"], ["B"], 10 * M), [], TODAY)
     assert reply.source == "fallback"
 
@@ -110,12 +110,13 @@ def test_no_key_uses_fallback(monkeypatch):
     "error",
     [
         anthropic.APIConnectionError(request=None),  # network down
+        anthropic.CredentialsError("not signed in"),  # no `ant auth login` and no key
         ai_gm.AIGMError("stopped with refusal"),  # Claude answered with nothing usable
     ],
 )
 def test_claude_failure_uses_fallback(monkeypatch, error):
-    """Pretend we have a key, then make the Claude call fail: the visitor still gets an answer."""
-    monkeypatch.setattr(settings, "anthropic_api_key", "fake-key")
+    """Make the Claude call fail: the visitor still gets an answer."""
+    monkeypatch.setattr(settings, "ai_gm_enabled", True)
 
     def broken(*args, **kwargs):
         raise error
@@ -128,7 +129,7 @@ def test_claude_failure_uses_fallback(monkeypatch, error):
 
 
 def test_claude_answer_is_used(monkeypatch):
-    monkeypatch.setattr(settings, "anthropic_api_key", "fake-key")
+    monkeypatch.setattr(settings, "ai_gm_enabled", True)
     monkeypatch.setattr(ai_gm, "_ask_claude", lambda *args: "Love this deal.")
     reply = gm_reply(TEAM, verdict(["A"], ["B"], 10 * M), [], TODAY)
     assert (reply.source, reply.message) == ("ai", "Love this deal.")

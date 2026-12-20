@@ -12,8 +12,9 @@ runs code itself: it replies "please call get_player_profile(201939)", the SDK
 runs our function, sends the result back, and Claude continues. The SDK's
 "tool runner" does that back-and-forth loop for us.
 
-If Claude can't be reached (no API key, network down, out of credit...), the
-GM falls back to a plain template sentence, so the site never breaks.
+If Claude can't be reached (not signed in and no API key, network down, out of
+credit...), the GM falls back to a plain template sentence, so the site never
+breaks.
 """
 
 import json
@@ -77,11 +78,13 @@ def gm_reply(
     today: date,
 ) -> GMReply:
     """The GM's answer to a trade: Claude's explanation, or the template if Claude fails."""
-    if not settings.anthropic_api_key:
+    if not settings.ai_gm_enabled:
         return GMReply(fallback_explanation(verdict), "fallback")
     try:
         return GMReply(_ask_claude(gm_team, verdict, players_in_trade, today), "ai")
-    except (anthropic.APIError, AIGMError) as e:
+    # AnthropicError is the parent of every SDK error: API errors (network,
+    # rate limits, no credit) and CredentialsError (not signed in, no key).
+    except (anthropic.AnthropicError, AIGMError) as e:
         # Log the reason for us, but the visitor just gets the template answer.
         log.warning("AI GM unavailable, using fallback: %s", e)
         return GMReply(fallback_explanation(verdict), "fallback")
@@ -119,8 +122,10 @@ def _ask_claude(
             return json.dumps({"error": f"No player with id {nba_player_id} is in this trade."})
         return json.dumps(player_profile(player, gm_team, today))
 
+    # With api_key=None the SDK finds credentials itself: the ANTHROPIC_API_KEY
+    # environment variable, or your `ant auth login` sign-in.
     client = anthropic.Anthropic(
-        api_key=settings.anthropic_api_key,
+        api_key=settings.anthropic_api_key or None,  # a blank ANTHROPIC_API_KEY= counts as none
         timeout=30.0,  # seconds; a visitor shouldn't wait longer than this
         max_retries=1,
     )
