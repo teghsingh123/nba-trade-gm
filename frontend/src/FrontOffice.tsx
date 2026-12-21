@@ -4,6 +4,7 @@
 import { useState } from "react"
 import { teamLogoUrl, type Team } from "./api"
 import ProposeTrade from "./ProposeTrade"
+import League from "./League"
 import Roster from "./Roster"
 
 type MenuItem = { id: string; label: string; ready: boolean }
@@ -14,7 +15,7 @@ const MENU: MenuItem[] = [
     { id: "trade-finder", label: "Trade Finder", ready: false },
     { id: "player-finder", label: "Player Finder", ready: false },
     { id: "free-agents", label: "Free Agents", ready: false },
-    { id: "league", label: "League", ready: false },
+    { id: "league", label: "League", ready: true },
 ]
 
 type Props = { team: Team; teams: Team[]; onExit: () => void }
@@ -58,6 +59,7 @@ export default function FrontOffice({ team, teams, onExit }: Props) {
 
             {current === "roster" && <Roster team={team.abbreviation} />}
             {current === "trade" && <ProposeTrade myTeam={team} teams={teams} />}
+            {current === "league" && <League myTeam={team} teams={teams} />}
         </>
     )
 }
