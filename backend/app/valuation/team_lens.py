@@ -64,6 +64,8 @@ class TeamProfile:
     cutting_salary: bool = False
     star_hunting: bool = False
     payroll: int = 0  # this season's salaries, for the NBA's trade rules (salary_rules.py)
+    wins: int = 0  # this season so far, for predicting draft spots (picks.py)
+    losses: int = 0
 
     @property
     def cost_weight(self) -> float:

@@ -7,7 +7,7 @@ generate migrations.
 import enum
 from datetime import date
 
-from sqlalchemy import Enum, String, ForeignKey, BigInteger, UniqueConstraint, CheckConstraint, Identity
+from sqlalchemy import ARRAY, BigInteger, CheckConstraint, Enum, ForeignKey, Identity, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -44,6 +44,13 @@ class ContractOption(enum.Enum):
     EARLY_TERMINATION = "early_termination"
 
 
+class PickTerms(enum.Enum):
+    CLEAN = "clean"  # whoever owns it gets it, whatever happens
+    PROTECTED = "protected"  # the original team keeps it if it lands high enough
+    SWAP = "swap"  # another team may exchange picks with it
+    CONDITIONAL = "conditional"  # like "the less favorable of two picks"
+
+
 class InjuryStatus(enum.Enum):
     OUT = "out"
     DOUBTFUL = "doubtful"
@@ -68,6 +75,8 @@ class Team(Base):
     direction: Mapped[TeamDirection] = mapped_column(pg_enum(TeamDirection, "team_direction"))
     cutting_salary: Mapped[bool] = mapped_column(server_default="false")
     star_hunting: Mapped[bool] = mapped_column(server_default="false")
+    wins: Mapped[int] = mapped_column(server_default="0")  # this season, from load_standings
+    losses: Mapped[int] = mapped_column(server_default="0")
 
 
     def __repr__(self) -> str:
@@ -98,6 +107,32 @@ class Contract(Base):
     __table_args__ = (
         UniqueConstraint("nba_player_id", "season"),
         CheckConstraint("salary >= 0", name="salary_non_negative"),
+    )
+
+
+class DraftPick(Base):
+    __tablename__ = "draft_picks"
+
+    pick_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    draft_year: Mapped[int]
+    round: Mapped[int]
+    # Two links to the same table: whose record decides where it lands, and who has it now.
+    original_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.nba_team_id"))
+    owner_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"), index=True)
+    terms: Mapped[PickTerms] = mapped_column(pg_enum(PickTerms, "pick_terms"))
+    note: Mapped[str | None]  # the conditions, as published
+    # A ranked pick isn't one team's slot but "the least favorable of BOS, MIL and POR":
+    # the teams, and which of their picks it is (1 = the best). original_team_id is empty then.
+    pool_team_ids: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
+    pool_rank: Mapped[int | None]
+
+    __table_args__ = (
+        UniqueConstraint("draft_year", "round", "original_team_id"),
+        CheckConstraint("round IN (1, 2)", name="round_is_1_or_2"),
+        CheckConstraint(
+            "(original_team_id IS NULL) = (pool_rank IS NOT NULL) AND (pool_rank IS NULL) = (pool_team_ids IS NULL)",
+            name="one_team_or_a_ranked_pool",
+        ),
     )
 
 

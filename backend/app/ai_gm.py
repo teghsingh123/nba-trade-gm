@@ -29,7 +29,7 @@ from anthropic import beta_tool
 from app.config import settings
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict
+from app.valuation.trade import ACCEPT_MARGIN, PlayerValue, TeamVerdict
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 
 log = logging.getLogger(__name__)
@@ -50,7 +50,10 @@ Explain the decision in 2 to 4 sentences. Give the real reason: which player \
 you value and why (age, contract, injury, timeline for your team's direction). \
 Call get_player_profile for a player when you need a fact about him. Only use \
 facts from the verdict or from the tool: never invent stats, injuries or \
-contract details. Talk about value in plain words ("too much money for too many \
+contract details. A draft pick is named by the team whose record decides where \
+it lands: a bad team's pick is worth more, and nobody knows who it will become. \
+"Least favorable of" several teams means the worst of their picks that year. \
+Talk about value in plain words ("too much money for too many \
 years"), not raw dollar figures. Plain text only, no lists or markdown.\
 """
 
@@ -155,13 +158,20 @@ def _ask_claude(
 def _trade_brief(gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: list[PlayerInputs]) -> str:
     """The first message Claude sees: who it is, the trade, and the decision."""
     ids = {p.name: p.nba_player_id for p in players_in_trade}
+
+    def item(pv: PlayerValue) -> dict:
+        entry = {"name": pv.name, "value_to_you": round(pv.value)}
+        if pv.name in ids:
+            entry["nba_player_id"] = ids[pv.name]  # draft picks have no id, so no profile to look up
+        return entry
+
     direction = gm_team.direction.value
     brief = {
         "your_team": gm_team.abbreviation,
         "your_direction": f"{direction} ({DIRECTION_MEANING.get(direction, direction)})",
         "decision": "ACCEPT" if verdict.accepts else "DECLINE",
-        "you_would_get": [{"nba_player_id": ids[p.name], "name": p.name, "value_to_you": round(p.value)} for p in verdict.gets],
-        "you_would_give": [{"nba_player_id": ids[p.name], "name": p.name, "value_to_you": round(p.value)} for p in verdict.gives],
+        "you_would_get": [item(p) for p in verdict.gets],
+        "you_would_give": [item(p) for p in verdict.gives],
         "net_value_to_you": round(verdict.net),
         "minimum_net_to_accept": ACCEPT_MARGIN,
     }

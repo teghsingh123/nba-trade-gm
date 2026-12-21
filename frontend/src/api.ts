@@ -54,11 +54,22 @@ export type FreeAgent = {
   minutes_per_game: number
 }
 
+export type DraftPick = {
+  pick_id: number
+  draft_year: number
+  round: number // 1 or 2
+  origin: string // whose pick: "SAC", or "least favorable of BOS, MIL, POR"
+  name: string // "SAC 2027 first-round pick"
+  tradable: boolean // false = it has swaps, protections or conditions
+  note: string | null // those conditions
+}
+
 export type FinderRequest = {
   team: string
   player_id: number // on your team = shop him; on another team = go get him
   max_players: number
   keep: number[] // your players the finder must not offer
+  use_picks: boolean // may draft picks be added to even out a trade?
 }
 
 export type IdeaPlayer = {
@@ -71,6 +82,8 @@ export type TradeIdea = {
   other_team: string
   you_send: IdeaPlayer[]
   you_get: IdeaPlayer[]
+  you_send_picks: DraftPick[]
+  you_get_picks: DraftPick[]
   your_net: number
   their_net: number
 }
@@ -85,6 +98,8 @@ export type TradeRequest = {
   team_a_sends: number[] // nba_player_ids; [] = nothing
   team_b: string
   team_b_sends: number[]
+  team_a_picks: number[] // pick_ids
+  team_b_picks: number[]
 }
 
 export type PlayerValue = {
@@ -148,6 +163,11 @@ export function getTeams(): Promise<Team[]> {
 /** One team's players. */
 export function getRoster(abbreviation: string): Promise<RosterPlayer[]> {
   return request<RosterPlayer[]>(`/teams/${abbreviation}/roster`)
+}
+
+/** The future draft picks one team owns, soonest first. */
+export function getPicks(abbreviation: string): Promise<DraftPick[]> {
+  return request<DraftPick[]>(`/teams/${abbreviation}/picks`)
 }
 
 /** Players on any team that match every filter, highest salary first. */

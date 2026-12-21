@@ -11,6 +11,7 @@ import pytest
 from app.models import TeamDirection
 from app.valuation.aging import project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
+from app.valuation.contract_signal import skill_with_contract
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
@@ -143,6 +144,22 @@ def test_good_starter_is_not_dumped_for_a_fading_veteran():
     utah, _ = judge_trade(team(TeamDirection.TANKING), [markkanen, nurkic], team(TeamDirection.ALL_IN), [draymond], TODAY)
     assert not utah.accepts
     assert utah.net < -10 * M
+
+
+def test_starter_on_a_long_deal_is_not_swapped_for_a_fading_veteran():
+    # Draymond Green for Toumani Camara + Micah Potter. Camara's skill includes his
+    # contract (see contract_signal.py): on stats alone, Portland said yes.
+    contract = [18.1 * M, 19.5 * M, 21 * M, 22.4 * M]
+    stats_skill = 0.076
+    skill = skill_with_contract(stats_skill, {CURRENT_SEASON + i: int(s) for i, s in enumerate(contract)})
+    camara = make_player("Defender", skill=skill, age=26, salaries=contract)
+    potter = make_player("Bench Big", skill=0.083, age=28, salaries=[2.8 * M])
+    draymond = make_player("Fading Vet", skill=0.076, age=36, salaries=[27.7 * M])
+    camara.minutes_share, potter.minutes_share, draymond.minutes_share = 0.91, 0.46, 0.76
+
+    portland, _ = judge_trade(team(TeamDirection.BUYING), [camara, potter], team(TeamDirection.ALL_IN), [draymond], TODAY)
+    assert not portland.accepts
+    assert portland.net < -10 * M
 
 
 def test_nobody_gives_away_a_star_on_a_max_contract():

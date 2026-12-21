@@ -43,6 +43,16 @@ class PlayerSearchOut(RosterPlayerOut):
     team: str  # abbreviation, "GSW"
 
 
+class PickOut(BaseModel):
+    pick_id: int
+    draft_year: int
+    round: int
+    origin: str  # whose pick: "SAC", or "least favorable of BOS, MIL, POR"
+    name: str  # "SAC 2027 first-round pick"
+    tradable: bool  # False = it has swaps, protections or conditions
+    note: str | None  # those conditions, as published
+
+
 class FreeAgentOut(BaseModel):
     nba_player_id: int
     name: str
@@ -60,6 +70,7 @@ class FinderRequest(BaseModel):
     player_id: int
     max_players: int = Field(default=2, ge=1, le=3)  # biggest package to try
     keep: list[int] = []  # your players the finder must not offer
+    use_picks: bool = True  # may either team add draft picks to even out a trade?
 
 
 class IdeaPlayerOut(BaseModel):
@@ -72,6 +83,8 @@ class TradeIdeaOut(BaseModel):
     other_team: str
     you_send: list[IdeaPlayerOut]
     you_get: list[IdeaPlayerOut]
+    you_send_picks: list[PickOut]
+    you_get_picks: list[PickOut]
     your_net: int
     their_net: int
 
@@ -86,6 +99,8 @@ class TradeRequest(BaseModel):
     team_a_sends: list[int]
     team_b: str
     team_b_sends: list[int]
+    team_a_picks: list[int] = []  # pick_ids
+    team_b_picks: list[int] = []
 
 
 class PlayerValueOut(BaseModel):

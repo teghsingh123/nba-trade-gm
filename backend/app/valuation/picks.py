@@ -1,0 +1,202 @@
+"""What is a draft pick worth, and which ones may a team trade?
+
+A pick is a chance at a good player who is cheap for four years. Two things
+decide its price:
+
+  - WHERE it lands. Value drops fast: the #1 pick is worth several times the #10.
+    We predict each team's place in the standings, then use the lottery's odds.
+  - HOW FAR AWAY it is. We can guess how good a team is this season, but not in
+    2032. So the further away a draft is, the more its pick is priced like an
+    average one.
+
+The dollar numbers are judgment, on the same scale as player values.
+"""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from statistics import mean, pstdev
+
+from app.valuation.draft_lottery import (
+    BEST_SPOT_ALLOWED,
+    TEAMS,
+    apply_best_spot,
+    lottery_chances,
+    second_round_chances,
+)
+from app.valuation.skill import CURRENT_SEASON
+from app.valuation.team_lens import RESALE_SHARE, SEASON_WEIGHTS, TeamProfile
+
+M = 1_000_000
+NEXT_DRAFT = CURRENT_SEASON + 1  # the 2026-27 season ends with the 2027 draft
+
+# How much today's standings tell us about a draft: 80% for the next one, then
+# less each year. The rest of the price is an average pick's.
+STANDINGS_TRUST = 0.8
+STANDINGS_TRUST_FADE = 0.7
+
+SEASON_GAMES = 82
+WIN_RATE_SPREAD = 0.15  # NBA win rates usually spread about this far from .500
+
+
+@dataclass
+class PickInputs:
+    """One draft pick, ready for the value model (plain data, no database)."""
+
+    pick_id: int
+    draft_year: int
+    round: int  # 1 or 2
+    original_team: str | None  # abbreviation: whose record decides where it lands (None = ranked pick)
+    owner_team_id: int
+    tradable: bool  # False when it has swaps, protections or other conditions
+    guaranteed_to: str | None  # the team sure to have a pick from this slot (for the Stepien rule)
+    market_value: float  # dollars, from expected_value()
+    note: str | None = None
+    # Ranked picks only, like "least favorable of BOS, MIL, POR":
+    pool: tuple[str, ...] = ()
+    pool_rank: int | None = None  # 1 = the best pick of the pool
+
+    @property
+    def origin(self) -> str:
+        """Whose pick it is: "SAC", or "least favorable of BOS, MIL, POR"."""
+        if self.pool_rank is None:
+            return self.original_team or ""
+        if len(self.pool) == 2:
+            which = "more favorable" if self.pool_rank == 1 else "less favorable"
+        elif self.pool_rank == len(self.pool):
+            which = "least favorable"
+        else:
+            which = {1: "most favorable", 2: "second most favorable"}.get(self.pool_rank, f"no. {self.pool_rank}")
+        return f"{which} of {', '.join(self.pool)}"
+
+    @property
+    def name(self) -> str:
+        nth = "first" if self.round == 1 else "second"
+        if self.pool_rank is None:
+            return f"{self.original_team} {self.draft_year} {nth}-round pick"
+        return f"{self.draft_year} {nth}-round pick ({self.origin})"
+
+
+def slot_value(slot: int, round: int) -> float:
+    """What the pick at this place in its round (1 to 30) is worth, in dollars.
+
+    First round:  #1 $130M, #5 $72M, #10 $37M, #20 $15M, #30 $11M
+    Second round: #1 (31st overall) $5M, down to $1M
+    """
+    if round == 1:
+        return (10 + 120 * math.exp(-(slot - 1) / 6)) * M
+    return (5 - 4 * (slot - 1) / (TEAMS - 1)) * M
+
+
+def standings_trust(draft_year: int) -> float:
+    return STANDINGS_TRUST * STANDINGS_TRUST_FADE ** (draft_year - NEXT_DRAFT)
+
+
+def predicted_positions(
+    draft_year: int, strength: dict[int, float], teams: dict[int, TeamProfile]
+) -> dict[int, int]:
+    """{team id: place in the standings}, 1 = the worst record.
+
+    strength is how good each roster looks to our player model. For later drafts
+    that's all we use. This season's record decides the next draft, so there we
+    project final wins:
+
+        wins so far + games left * expected win rate
+
+    where the expected win rate is halfway between the team's record and what its
+    roster suggests. Example: 4-23 with a roster that suggests 40% wins:
+        4 + 55 * (0.15 + 0.40) / 2 = 19 wins
+    """
+    score = strength
+    if draft_year == NEXT_DRAFT and all(t.wins + t.losses > 0 for t in teams.values()):
+        average, spread = mean(strength.values()), pstdev(strength.values()) or 1.0
+        score = {}
+        for tid, team in teams.items():
+            played = team.wins + team.losses
+            roster_rate = 0.5 + WIN_RATE_SPREAD * (strength[tid] - average) / spread
+            rate = (team.wins / played + roster_rate) / 2
+            score[tid] = team.wins + (SEASON_GAMES - played) * rate
+    worst_first = sorted(teams, key=lambda tid: score[tid])
+    return {tid: position for position, tid in enumerate(worst_first, start=1)}
+
+
+def spot_chances(draft_year: int, round: int, position: int, team: str = "") -> list[float]:
+    """The chance that a team's pick lands on each of the 30 spots in its round.
+
+    position is its predicted place in the standings (1 = worst). We trust that
+    prediction with standings_trust(), then run the lottery from there; otherwise
+    every spot is equally likely.
+    """
+    trust = standings_trust(draft_year)
+    chances = [trust * c + (1 - trust) / TEAMS for c in lottery_chances(position)]
+    chances = apply_best_spot(chances, BEST_SPOT_ALLOWED.get((draft_year, team), 1))
+    return chances if round == 1 else second_round_chances(chances)
+
+
+def ranked_chances(picks: Sequence[list[float]], rank: int) -> list[float]:
+    """Spot chances for the rank-th best (1 = best) of several picks.
+
+    The rank-th best is at spot s or better when at least `rank` of the picks are.
+    We treat the picks as independent, so two could land on the same spot. That
+    can't really happen, but it keeps the math simple and changes little.
+    """
+    result = []
+    so_far = [0.0] * len(picks)  # each pick's chance to be at this spot or better
+    chance_before = 0.0
+    for s in range(TEAMS):
+        so_far = [total + pick[s] for total, pick in zip(so_far, picks)]
+        # counts[n] = the chance that exactly n of the picks are at this spot or better
+        counts = [1.0]
+        for p in so_far:
+            counts = [a * (1 - p) + b * p for a, b in zip(counts + [0.0], [0.0] + counts)]
+        chance = sum(counts[rank:])
+        result.append(chance - chance_before)
+        chance_before = chance
+    return result
+
+
+def expected_value(chances: list[float], round: int) -> float:
+    """A pick's price before any team's own preferences: each spot's value times its chance.
+
+    Examples (first round): worst team's 2027 pick -> $51M, 4th-worst -> $57M (more lottery
+    balls), best team's -> $16M. By 2033 all three are $34M to $38M.
+    """
+    return sum(chance * slot_value(spot, round) for spot, chance in enumerate(chances, start=1))
+
+
+def pick_value(pick: PickInputs, team: TeamProfile) -> float:
+    """What a pick is worth to THIS team.
+
+    Rookies need time, so a pick helps most in years two to four after the draft.
+    We average the team's season weights over those years: a rebuilding team counts
+    a pick almost in full, an all-in team much less. Like a player, it's never worth
+    less than RESALE_SHARE of its price, because the team can always trade it.
+    """
+    weights = SEASON_WEIGHTS[team.direction]
+    first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
+    good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
+    return pick.market_value * max(mean(good_years), RESALE_SHARE)
+
+
+def stepien_problem(
+    team: str, picks: list[PickInputs], sends: list[PickInputs], gets: list[PickInputs]
+) -> str | None:
+    """The Stepien rule: a team can't leave itself without a first-round pick two drafts in a row.
+
+    (Named after Ted Stepien, a Cleveland owner who traded away years of firsts.)
+
+    picks is every pick in the league. Only first-rounders a team is SURE to have
+    count, no matter whose they were. A gap that was already there before this
+    trade isn't this trade's fault.
+    """
+    sent = {p.pick_id for p in sends}
+    before = {p.draft_year for p in picks if p.round == 1 and p.guaranteed_to == team}
+    after = {p.draft_year for p in picks if p.round == 1 and p.guaranteed_to == team and p.pick_id not in sent}
+    after |= {p.draft_year for p in gets if p.round == 1}
+
+    years = sorted({p.draft_year for p in picks})
+    for year, next_year in zip(years, years[1:]):
+        had_one = year in before or next_year in before
+        if had_one and year not in after and next_year not in after:
+            return f"{team} would have no sure first-round pick in {year} or {next_year}, and teams can't go two drafts in a row without one."
+    return None

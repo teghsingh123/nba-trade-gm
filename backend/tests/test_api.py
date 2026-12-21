@@ -21,7 +21,7 @@ from app.main import app
 CURRY = 201939  # GSW
 LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
-BRIDGES = 1628969  # NYK; the model sees his long contract as a bad one
+WILLIAMS = 1630172  # Patrick Williams, CHI; the model sees his long contract as a bad one
 HOLMGREN = 1631096  # OKC
 # Memphis (MEM) is the one team far enough under the salary cap to take a big contract for nothing.
 
@@ -172,6 +172,8 @@ def test_finder_ideas_are_accepted_by_the_real_trade_endpoint(client):
     assert ideas
     for idea in ideas[:3]:
         body = trade("GSW", ids_of(idea["you_send"]), idea["other_team"], ids_of(idea["you_get"]))
+        body["team_a_picks"] = [p["pick_id"] for p in idea["you_send_picks"]]
+        body["team_b_picks"] = [p["pick_id"] for p in idea["you_get_picks"]]
         assert client.post("/trades", json=body).json()["team_b"]["accepts"] is True
 
 
@@ -198,6 +200,62 @@ def test_finder_shops_your_own_player_to_other_teams(client):
 )
 def test_finder_bad_requests(client, body, status):
     assert client.post("/trade-finder", json=body).status_code == status
+
+
+def test_finder_can_leave_picks_out(client):
+    ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3, use_picks=False)["ideas"]
+    assert all(i["you_send_picks"] == i["you_get_picks"] == [] for i in ideas)
+
+
+# --- draft picks --------------------------------------------------------------
+
+
+def picks_of(client, team: str) -> list[dict]:
+    return client.get(f"/teams/{team}/picks").json()
+
+
+def test_every_pick_has_one_owner(client):
+    ids = [p["pick_id"] for t in client.get("/teams").json() for p in picks_of(client, t["abbreviation"])]
+    if not ids:
+        pytest.skip("picks not loaded (run scripts.load_picks)")
+    assert len(ids) == len(set(ids)) == 30 * 2 * 7  # teams * rounds * drafts
+
+
+def test_picks_unknown_team_is_404(client):
+    assert client.get("/teams/XYZ/picks").status_code == 404
+
+
+def pick_trade(client, team_a: str, picks: list[dict], team_b: str):
+    return client.post("/trades", json=trade(team_a, [], team_b, []) | {"team_a_picks": [p["pick_id"] for p in picks]})
+
+
+def test_free_pick_is_accepted_and_named(client):
+    first = next(p for p in picks_of(client, "GSW") if p["round"] == 1 and p["tradable"])
+    body = pick_trade(client, "GSW", [first], "UTA").json()
+    assert body["team_b"]["accepts"] is True
+    assert body["team_b"]["gets"][0]["name"] == first["name"]
+    assert first["name"] in body["gm_message"]
+
+
+def test_least_favorable_pick_can_be_traded(client):
+    """Portland owns the best and worst of three 2029 firsts; Washington owns the middle one."""
+    ranked = [p for p in picks_of(client, "POR") if p["origin"] == "least favorable of BOS, MIL, POR"]
+    if not ranked:
+        pytest.skip("that pick has changed hands")
+    body = pick_trade(client, "POR", ranked, "UTA").json()
+    assert body["team_b"]["accepts"] is True
+    assert body["team_b"]["gets"][0]["name"] == "2029 first-round pick (least favorable of BOS, MIL, POR)"
+
+
+def test_picks_that_cannot_be_traded_are_400(client):
+    gsw = picks_of(client, "GSW")
+    clean = [p for p in gsw if p["tradable"]]
+    conditional = next(p for p in picks_of(client, "OKC") if not p["tradable"])
+    assert "conditions" in pick_trade(client, "OKC", [conditional], "UTA").json()["detail"]
+    assert "belong" in pick_trade(client, "UTA", clean[:1], "OKC").json()["detail"]
+    assert "twice" in pick_trade(client, "GSW", [clean[0], clean[0]], "UTA").json()["detail"]
+    firsts = [p for p in clean if p["round"] == 1]
+    assert "two drafts in a row" in pick_trade(client, "GSW", firsts, "UTA").json()["detail"]
 
 
 # --- POST /trades: good trades ----------------------------------------------
@@ -241,24 +299,24 @@ def test_giving_away_a_star_for_nothing_is_declined(client):
 
 def test_team_b_gm_replies_with_fallback(client):
     """Only team B has an AI GM; with no key its reply comes from the template."""
-    body = client.post("/trades", json=trade("NYK", [BRIDGES], "MEM", [])).json()
+    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "MEM", [])).json()
     assert body["gm_source"] == "fallback"
     assert body["gm_message"].startswith("We'll pass")  # MEM declines
-    assert "Mikal Bridges" in body["gm_message"]
+    assert "Patrick Williams" in body["gm_message"]
 
 
 def test_gm_speaks_for_team_b_not_team_a(client):
-    """NYK (team B) dumps a bad contract on MEM (team A): the reply is NYK's yes, not MEM's no."""
-    body = client.post("/trades", json=trade("MEM", [], "NYK", [BRIDGES])).json()
+    """CHI (team B) dumps a bad contract on MEM (team A): the reply is CHI's yes, not MEM's no."""
+    body = client.post("/trades", json=trade("MEM", [], "CHI", [WILLIAMS])).json()
     assert body["team_a"]["accepts"] is False
-    assert body["gm_message"].startswith("Deal. We're happy to move Mikal Bridges")
+    assert body["gm_message"].startswith("Deal. We're happy to move Patrick Williams")
 
 
 # --- POST /trades: bad requests ---------------------------------------------
 
 
 def test_trade_the_salary_rules_block_is_400_and_explained(client):
-    response = client.post("/trades", json=trade("GSW", [], "NYK", [BRIDGES]))  # no cap room for him
+    response = client.post("/trades", json=trade("GSW", [], "CHI", [WILLIAMS]))  # no cap room for him
     assert response.status_code == 400
     assert "GSW would take back" in response.json()["detail"]
 

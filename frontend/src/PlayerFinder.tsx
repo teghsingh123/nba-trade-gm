@@ -135,7 +135,7 @@ function Results({ players, myTeam, onTrade }: { players: FoundPlayer[] } & Prop
                                 ) : (
                                     <button
                                         onClick={() =>
-                                            onTrade({ otherAbbr: p.team, mySends: [], theirSends: [p.nba_player_id] })
+                                            onTrade({ otherAbbr: p.team, mySends: [], theirSends: [p.nba_player_id], myPicks: [], theirPicks: [] })
                                         }
                                     >
                                         Trade for

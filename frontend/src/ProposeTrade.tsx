@@ -1,4 +1,4 @@
-// Propose Trade: pick the other team, tick the players each side sends, and send
+// Propose Trade: pick the other team, tick the players and draft picks each side sends, and send
 // it. Their GM accepts or declines and says why.
 //
 //  Trade with: [Utah Jazz v]
@@ -15,10 +15,17 @@
 import { useState } from "react"
 import { ApiError, proposeTrade, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
 import { formatSalary, formatValue } from "./format"
+import { usePicks } from "./usePicks"
 import { useRoster } from "./useRoster"
 
 // A trade another screen started (Player Finder, Trade Finder): already ticked when this one opens.
-export type TradeStart = { otherAbbr: string; mySends: number[]; theirSends: number[] }
+export type TradeStart = {
+    otherAbbr: string
+    mySends: number[] // player ids
+    theirSends: number[]
+    myPicks: number[] // pick ids
+    theirPicks: number[]
+}
 
 type Props = { myTeam: Team; teams: Team[]; start: TradeStart | null }
 
@@ -28,6 +35,8 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
     const [otherAbbr, setOtherAbbr] = useState(start?.otherAbbr ?? otherTeams[0].abbreviation)
     const [mySends, setMySends] = useState<number[]>(start?.mySends ?? []) // player ids
     const [theirSends, setTheirSends] = useState<number[]>(start?.theirSends ?? [])
+    const [myPicks, setMyPicks] = useState<number[]>(start?.myPicks ?? []) // pick ids
+    const [theirPicks, setTheirPicks] = useState<number[]>(start?.theirPicks ?? [])
     const [result, setResult] = useState<TradeResult | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [sending, setSending] = useState(false)
@@ -39,6 +48,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
     function changeTeam(abbr: string) {
         setOtherAbbr(abbr)
         setTheirSends([])
+        setTheirPicks([])
         setResult(null)
         setError(null)
     }
@@ -52,6 +62,8 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             team_a_sends: mySends,
             team_b: otherAbbr,
             team_b_sends: theirSends,
+            team_a_picks: myPicks,
+            team_b_picks: theirPicks,
         })
             .then(setResult)
             // An ApiError is a problem the API explained ("X is not on UTA").
@@ -59,6 +71,8 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             .catch((e: Error) => setError(e instanceof ApiError ? e.message : `Could not reach the API: ${e.message}`))
             .finally(() => setSending(false))
     }
+
+    const nothingPicked = [mySends, theirSends, myPicks, theirPicks].every((ids) => ids.length === 0)
 
     return (
         <>
@@ -78,12 +92,14 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
                     <tr>
                         <td style={{ border: "none", verticalAlign: "top", paddingLeft: 0 }}>
                             <h3>You send ({myTeam.nickname})</h3>
-                            <PickList team={myTeam.abbreviation} picked={mySends} onChange={setMySends} />
+                            <PlayerList team={myTeam.abbreviation} picked={mySends} onChange={setMySends} />
+                            <DraftPickList team={myTeam.abbreviation} picked={myPicks} onChange={setMyPicks} />
                         </td>
                         <td style={{ border: "none", verticalAlign: "top" }}>
                             <h3>They send ({otherTeam.nickname})</h3>
                             {/* key: a new team gets a fresh list */}
-                            <PickList key={otherAbbr} team={otherAbbr} picked={theirSends} onChange={setTheirSends} />
+                            <PlayerList key={otherAbbr} team={otherAbbr} picked={theirSends} onChange={setTheirSends} />
+                            <DraftPickList team={otherAbbr} picked={theirPicks} onChange={setTheirPicks} />
                         </td>
                     </tr>
                 </tbody>
@@ -94,7 +110,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             </p>
 
             <p>
-                <button onClick={send} disabled={sending || (mySends.length === 0 && theirSends.length === 0)}>
+                <button onClick={send} disabled={sending || nothingPicked}>
                     {sending ? "Waiting for their GM..." : "Propose trade"}
                 </button>
             </p>
@@ -105,8 +121,10 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
     )
 }
 
+type ListProps = { team: string; picked: number[]; onChange: (ids: number[]) => void }
+
 /** One team's roster with a checkbox per player, and the salary total of the ticked ones. */
-function PickList({ team, picked, onChange }: { team: string; picked: number[]; onChange: (ids: number[]) => void }) {
+function PlayerList({ team, picked, onChange }: ListProps) {
     const { loading, players, error } = useRoster(team)
 
     if (loading) return <p>Loading...</p>
@@ -146,6 +164,59 @@ function PickList({ team, picked, onChange }: { team: string; picked: number[]; 
                 </tbody>
             </table>
             <p>Total salary: {formatSalary(total)}</p>
+        </>
+    )
+}
+
+/** One team's draft picks with a checkbox each. Picks with conditions are listed but can't be ticked. */
+function DraftPickList({ team, picked, onChange }: ListProps) {
+    const { loading, picks, error } = usePicks(team)
+
+    if (loading) return <p>Loading draft picks...</p>
+    if (error) return <p className="bad">Could not load the draft picks: {error}</p>
+
+    function toggle(id: number) {
+        onChange(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])
+    }
+
+    const free = picks.filter((p) => p.tradable)
+    const conditional = picks.filter((p) => !p.tradable)
+
+    return (
+        <>
+            <h4>Draft picks</h4>
+            {[1, 2].map((round) => (
+                <div key={round}>
+                    <p>{round === 1 ? "First round" : "Second round"}</p>
+                    <div className="keep-list">
+                        {free
+                            .filter((p) => p.round === round)
+                            .map((p) => (
+                                <label key={p.pick_id}>
+                                    <input
+                                        type="checkbox"
+                                        checked={picked.includes(p.pick_id)}
+                                        onChange={() => toggle(p.pick_id)}
+                                    />{" "}
+                                    {p.draft_year} {p.origin}
+                                </label>
+                            ))}
+                    </div>
+                </div>
+            ))}
+            {conditional.length > 0 && (
+                <details>
+                    <summary>{conditional.length} more with conditions (can't be traded here)</summary>
+                    <ul>
+                        {conditional.map((p) => (
+                            <li key={p.pick_id}>
+                                {p.name}
+                                {p.note && `: ${p.note}`}
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
         </>
     )
 }

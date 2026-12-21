@@ -17,13 +17,14 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import SessionLocal
 from app.models import Injury, Player, PlayerSeasonStats, Team
-from app.player_data import load_players, load_teams
+from app.player_data import load_picks, load_players, load_teams
 from app.schemas import (
     FinderRequest,
     FinderResult,
     FreeAgentOut,
     IdeaPlayerOut,
     InjuryOut,
+    PickOut,
     PlayerSearchOut,
     TradeIdeaOut,
     RosterPlayerOut,
@@ -33,7 +34,8 @@ from app.schemas import (
     TeamVerdictOut,
     TradeResult,  
 )
-from app.valuation.finder import get_player, shop_player
+from app.valuation.finder import get_player, pick_packages, shop_player
+from app.valuation.picks import PickInputs, stepien_problem
 from app.valuation.salary_rules import trade_problems
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
@@ -123,6 +125,29 @@ def team_roster(abbreviation: str, session: Session = Depends(get_session)):
         to_roster_player(p, inputs[p.nba_player_id], injuries.get(p.nba_player_id))
         for p in players
     ]
+
+
+def to_pick_out(p: PickInputs) -> PickOut:
+    return PickOut(
+        pick_id=p.pick_id,
+        draft_year=p.draft_year,
+        round=p.round,
+        origin=p.origin,
+        name=p.name,
+        tradable=p.tradable,
+        note=p.note,
+    )
+
+
+@app.get("/teams/{abbreviation}/picks", response_model=list[PickOut])
+def team_picks(abbreviation: str, session: Session = Depends(get_session)):
+    """The future draft picks one team owns, soonest first."""
+    teams = load_teams(session)
+    team_id = next((tid for tid, t in teams.items() if t.abbreviation == abbreviation.upper()), None)
+    if team_id is None:
+        raise HTTPException(status_code=404, detail=f"Unknown team: {abbreviation}")
+    picks = load_picks(session, load_players(session, date.today()), teams)
+    return [to_pick_out(p) for p in picks.values() if p.owner_team_id == team_id]
 
 
 def plain_text(text: str) -> str:
@@ -233,13 +258,24 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
         if p.nba_team_id is not None:
             rosters[p.nba_team_id].append(p)
 
+    league_picks = list(load_picks(session, players, teams).values()) if request.use_picks else []
+
+    def packages_with(other_id: int):
+        """(what I could add, what they could add) when trading with this team."""
+        me, other = teams[my_id], teams[other_id]
+        my_picks = [p for p in league_picks if p.owner_team_id == my_id]
+        their_picks = [p for p in league_picks if p.owner_team_id == other_id]
+        return pick_packages(me, other, my_picks, league_picks), pick_packages(other, me, their_picks, league_picks)
+
     if player.nba_team_id == my_id:
         others = [(team, rosters[tid]) for tid, team in teams.items() if tid != my_id]
-        ideas = shop_player(teams[my_id], player, others, request.max_players, today)
+        packages = {team.abbreviation: packages_with(tid) for tid, team in teams.items() if tid != my_id}
+        ideas = shop_player(teams[my_id], player, others, request.max_players, today, packages)
     else:
         offerable = [p for p in rosters[my_id] if p.nba_player_id not in request.keep]
         other = teams[player.nba_team_id]
-        ideas = get_player(teams[my_id], offerable, other, player, request.max_players, today)
+        mine, theirs = packages_with(player.nba_team_id)
+        ideas = get_player(teams[my_id], offerable, other, player, request.max_players, today, mine, theirs)
 
     def to_out(group: list[PlayerInputs]) -> list[IdeaPlayerOut]:
         return [
@@ -254,6 +290,8 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
                 other_team=idea.other_team,
                 you_send=to_out(idea.you_send),
                 you_get=to_out(idea.you_get),
+                you_send_picks=[to_pick_out(p) for p in idea.you_send_picks],
+                you_get_picks=[to_pick_out(p) for p in idea.you_get_picks],
                 your_net=round(idea.your_net),
                 their_net=round(idea.their_net),
             )
@@ -267,7 +305,9 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
     today = date.today()
     
     players = load_players(session, today)
-    teams_by_abbreviation = {t.abbreviation: (tid, t) for tid, t in load_teams(session).items()}
+    teams = load_teams(session)
+    picks = load_picks(session, players, teams)
+    teams_by_abbreviation = {t.abbreviation: (tid, t) for tid, t in teams.items()}
 
     # team checks
 
@@ -278,7 +318,7 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
         raise HTTPException(status_code=400, detail="A team can't trade with itself")
 
     #empty trade check
-    if not trade.team_a_sends and not trade.team_b_sends:
+    if not (trade.team_a_sends or trade.team_b_sends or trade.team_a_picks or trade.team_b_picks):
         raise HTTPException(status_code=400, detail="A trade cannot be empty")
 
     for abbr in (a_abbr, b_abbr):
@@ -317,8 +357,32 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
     a_sends = pick_players(trade.team_a_sends, a_id, a_abbr)
     b_sends = pick_players(trade.team_b_sends, b_id, b_abbr)
 
+    # the same checks for draft picks
+    def pick_picks(ids: list[int], team_id: int, abbr: str) -> list[PickInputs]:
+        if len(ids) != len(set(ids)):
+            raise HTTPException(status_code=400, detail="A draft pick is listed twice")
+        sends = []
+        for pick_id in ids:
+            pick = picks.get(pick_id)
+            if pick is None:
+                raise HTTPException(status_code=400, detail=f"No draft pick with id {pick_id}")
+            if pick.owner_team_id != team_id:
+                raise HTTPException(status_code=400, detail=f"The {pick.name} doesn't belong to {abbr}")
+            if not pick.tradable:
+                raise HTTPException(status_code=400, detail=f"The {pick.name} has conditions on it, so it can't be traded here")
+            sends.append(pick)
+        return sends
+
+    a_picks = pick_picks(trade.team_a_picks, a_id, a_abbr)
+    b_picks = pick_picks(trade.team_b_picks, b_id, b_abbr)
+
     # League rules come before either GM's opinion: an illegal trade is never judged.
     problems = trade_problems(team_a, a_sends, team_b, b_sends)
+    league_picks = list(picks.values())
+    for abbr, sends, gets in ((a_abbr, a_picks, b_picks), (b_abbr, b_picks, a_picks)):
+        problem = stepien_problem(abbr, league_picks, sends, gets)
+        if problem:
+            problems.append(problem)
     if problems:
         raise HTTPException(status_code=400, detail="The NBA wouldn't allow this trade. " + " ".join(problems))
 
@@ -332,7 +396,7 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
             accepts=verdict.accepts
         )
 
-    verdict_a, verdict_b = judge_trade(team_a, a_sends, team_b, b_sends, today)
+    verdict_a, verdict_b = judge_trade(team_a, a_sends, team_b, b_sends, today, a_picks, b_picks)
     
     reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today)
 

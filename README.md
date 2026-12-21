@@ -35,6 +35,8 @@ uv run python -m scripts.check_db
   Downloaded at run time and not redistributed in this repo.
 - **Value model ideas:** resale value, counting salary at less than full price, and ranking
   trades by balance were inspired by cap-lab's write-ups (no code copied)
+- **Draft picks:** also from cap-lab, compiled from [SalarySwish](https://www.salaryswish.com/draft/2027),
+  with the same rule: downloaded at run time, not redistributed
 - **Team directions:** my own judgment, in `data/team_directions.csv`
 
 ## Status
@@ -53,6 +55,16 @@ Things the first version gets wrong, to fix later:
 - **Defense is only partly measured.** The rating uses deflections, shot defense
   and on/off numbers, picked by how well they predicted the next season. On/off
   also depends on teammates, and players traded mid-season don't get one.
+- **Contracts fill in what stats miss.** A player with years left on his deal is
+  rated partly by his salary, which helps defenders but also flatters some
+  overpaid players.
+- **Draft spots are a simplified guess.** They use this season's records, roster
+  strength and the new 2027 lottery odds, but rank all 30 teams together instead of
+  working out each conference's play-in. Rules after 2029 aren't decided, so the
+  same odds are assumed.
+- **Draft pick prices are judgment.** Simple "best of / worst of" picks can be
+  traded, but picks with protections or more complicated conditions (about a
+  quarter of them) can't.
 - **After a contract ends, only stars keep value.** A team is assumed to have a
   60% chance of keeping its own star. Restricted free agency (which lets teams
   keep players coming off rookie deals) isn't modeled.

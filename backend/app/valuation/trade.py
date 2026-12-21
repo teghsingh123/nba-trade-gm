@@ -2,9 +2,9 @@
 
 For each team:
 
-    net = value of the players it gets  -  value of the players it gives
+    net = value of what it gets  -  value of what it gives   (players and draft picks)
 
-both measured with player_value() for THAT team. A team accepts only if its
+both measured with player_value() and pick_value() for THAT team. A team accepts only if its
 net is at least ACCEPT_MARGIN: real GMs don't take a dead-even deal, since
 every trade has risk and hassle.
 
@@ -13,9 +13,11 @@ both: a contender and a rebuilder can both win a trade, because they care
 about different seasons. That's what makes trades happen in real life.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from app.valuation.picks import PickInputs, pick_value
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import TeamProfile, player_value
 
@@ -24,10 +26,10 @@ ACCEPT_MARGIN = 5_000_000  # a team needs to gain at least $5M of value to say y
 
 @dataclass
 class PlayerValue:
-    """One player in a trade and what he's worth to the team judging it."""
+    """One player or draft pick in a trade, and what it's worth to the team judging it."""
 
     name: str
-    value: float  # dollars, from player_value()
+    value: float  # dollars, from player_value() or pick_value()
 
 
 @dataclass
@@ -46,6 +48,8 @@ def judge_side(
     incoming: list[PlayerInputs],
     outgoing: list[PlayerInputs],
     today: date,
+    picks_in: Sequence[PickInputs] = (),
+    picks_out: Sequence[PickInputs] = (),
 ) -> TeamVerdict:
     """How one team sees a trade: what it gets (incoming) vs. gives (outgoing).
 
@@ -54,8 +58,10 @@ def judge_side(
     """
     
     gets = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
+    gets += [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
 
     gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
+    gives += [PlayerValue(p.name, pick_value(p, team)) for p in picks_out]
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
 
@@ -75,9 +81,11 @@ def judge_trade(
     team_b: TeamProfile,
     b_sends: list[PlayerInputs],
     today: date,
+    a_picks: Sequence[PickInputs] = (),
+    b_picks: Sequence[PickInputs] = (),
 ) -> tuple[TeamVerdict, TeamVerdict]:
     """Both teams' verdicts. Team A gets what B sends, and B gets what A sends."""
     return (
-        judge_side(team_a, incoming=b_sends, outgoing=a_sends, today=today),
-        judge_side(team_b, incoming=a_sends, outgoing=b_sends, today=today),
+        judge_side(team_a, incoming=b_sends, outgoing=a_sends, today=today, picks_in=b_picks, picks_out=a_picks),
+        judge_side(team_b, incoming=a_sends, outgoing=b_sends, today=today, picks_in=a_picks, picks_out=b_picks),
     )

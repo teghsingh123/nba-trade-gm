@@ -9,17 +9,24 @@ Both work by trying every group of up to max_players players ("brute force").
 That sounds slow, but a 17-man roster only has 17 + 136 + 680 = 833 groups of
 1, 2 or 3. And a trade's value is just a sum, so we value each player once per
 team first; after that, checking a group is a few additions.
+
+If a trade is close, draft picks can even it out: the side that's behind on value
+gets one or two picks from the other (see PickPackage).
 """
 
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from itertools import combinations
 
+from app.valuation.picks import PickInputs, pick_value, stepien_problem
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
 from app.valuation.trade import ACCEPT_MARGIN
+
+
+MAX_PICKS = 2  # most picks the finder adds to one trade
 
 
 @dataclass
@@ -31,6 +38,8 @@ class TradeIdea:
     you_get: list[PlayerInputs]
     your_net: float  # value you gain, through your own team's lens
     their_net: float
+    you_send_picks: list[PickInputs] = field(default_factory=list)
+    you_get_picks: list[PickInputs] = field(default_factory=list)
 
     @property
     def fairness(self) -> float:
@@ -58,12 +67,37 @@ def values_to(team: TeamProfile, players: list[PlayerInputs], today: date) -> di
     return {p.nba_player_id: player_value(p, team, today) for p in players}
 
 
+@dataclass
+class PickPackage:
+    """One or two picks a team could add to a trade."""
+
+    picks: tuple[PickInputs, ...]
+    gain: float  # what they're worth to the team getting them
+    cost: float  # what they're worth to the team giving them up
+
+
+def pick_packages(
+    giver: TeamProfile, getter: TeamProfile, giver_picks: Sequence[PickInputs], league_picks: Sequence[PickInputs]
+) -> list[PickPackage]:
+    """Every group of up to MAX_PICKS picks the giver is allowed to send, smallest gain first."""
+    packages = []
+    for size in range(1, MAX_PICKS + 1):
+        for picks in combinations([p for p in giver_picks if p.tradable], size):
+            if stepien_problem(giver.abbreviation, league_picks, list(picks), []):
+                continue
+            gain = sum(pick_value(p, getter) for p in picks)
+            packages.append(PickPackage(picks, gain, sum(pick_value(p, giver) for p in picks)))
+    return sorted(packages, key=lambda package: package.gain)
+
+
 def find_trades(
     me: TeamProfile,
     other: TeamProfile,
     send_options: list[tuple[PlayerInputs, ...]],
     get_options: list[tuple[PlayerInputs, ...]],
     today: date,
+    my_packages: Sequence[PickPackage] = (),
+    their_packages: Sequence[PickPackage] = (),
 ) -> list[TradeIdea]:
     """Every pairing the other team accepts and the salary rules allow, fairest first."""
     everyone = [p for group in (*send_options, *get_options) for p in group]
@@ -75,12 +109,34 @@ def find_trades(
     for send in send_options:
         for get in get_options:
             their_net = sum(theirs[p.nba_player_id] for p in send) - sum(theirs[p.nba_player_id] for p in get)
+            your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
+            i_add: tuple[PickInputs, ...] = ()
+            they_add: tuple[PickInputs, ...] = ()
+
             if their_net < ACCEPT_MARGIN:  # the same rule judge_side() uses
-                continue
+                # Not enough for them: add my smallest package that gets them to yes.
+                package = next((p for p in my_packages if their_net + p.gain >= ACCEPT_MARGIN), None)
+                if package is None:
+                    continue
+                i_add, your_net, their_net = package.picks, your_net - package.cost, their_net + package.gain
+            elif your_net < ACCEPT_MARGIN:
+                # Not enough for me: ask for picks they can spare and still say yes.
+                package = next(
+                    (
+                        p
+                        for p in their_packages
+                        if your_net + p.gain >= ACCEPT_MARGIN and their_net - p.cost >= ACCEPT_MARGIN
+                    ),
+                    None,
+                )
+                if package is not None:
+                    they_add, your_net, their_net = package.picks, your_net + package.gain, their_net - package.cost
+
             if trade_problems(me, list(send), other, list(get)):
                 continue
-            your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
-            ideas.append(TradeIdea(other.abbreviation, list(send), list(get), your_net, their_net))
+            ideas.append(
+                TradeIdea(other.abbreviation, list(send), list(get), your_net, their_net, list(i_add), list(they_add))
+            )
 
     return sorted(ideas, key=lambda idea: idea.fairness, reverse=True)
 
@@ -92,9 +148,12 @@ def get_player(
     target: PlayerInputs,
     max_players: int,
     today: date,
+    my_packages: Sequence[PickPackage] = (),
+    their_packages: Sequence[PickPackage] = (),
 ) -> list[TradeIdea]:
-    """Every group of my players the other team would take for the target."""
-    return find_trades(me, other, list(groups(my_players, max_players)), [(target,)], today)
+    """Every group of my players (plus picks, if needed) the other team would take for the target."""
+    options = list(groups(my_players, max_players))
+    return find_trades(me, other, options, [(target,)], today, my_packages, their_packages)
 
 
 def shop_player(
@@ -103,10 +162,15 @@ def shop_player(
     others: list[tuple[TeamProfile, list[PlayerInputs]]],
     max_players: int,
     today: date,
+    packages: dict[str, tuple[Sequence[PickPackage], Sequence[PickPackage]]] | None = None,
 ) -> list[TradeIdea]:
-    """The fairest return for my player from each team that would deal, fairest first."""
+    """The fairest return for my player from each team that would deal, fairest first.
+
+    packages is {their abbreviation: (my pick packages, their pick packages)}.
+    """
     best = []
     for other, their_players in others:
-        ideas = find_trades(me, other, [(player,)], list(groups(their_players, max_players)), today)
+        mine, theirs = (packages or {}).get(other.abbreviation, ((), ()))
+        ideas = find_trades(me, other, [(player,)], list(groups(their_players, max_players)), today, mine, theirs)
         best.extend(ideas[:1])  # slicing: an empty list just adds nothing
     return sorted(best, key=lambda idea: idea.fairness, reverse=True)

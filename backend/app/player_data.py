@@ -9,12 +9,15 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Contract, Injury, Player, PlayerSeasonStats, Team
+from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
+from app.valuation.contract_signal import skill_with_contract
+from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, minutes_share, skill_rating
 from app.valuation.team_lens import TeamProfile
+from app.valuation.value import on_court_value
 
 SEASONS = 6  # contracts in the data run through 2031-32
 DEFAULT_AGE = 27  # for the rare player with no birth date
@@ -58,12 +61,13 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
         age = age_in_season(p.birth_date, CURRENT_SEASON) if p.birth_date else DEFAULT_AGE
         healthy = availability_by_season(injury_return.get(p.nba_player_id), today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
+        skill = skill_with_contract(skill_rating(lines[p.nba_player_id]), salaries[p.nba_player_id])
         result[p.nba_player_id] = PlayerInputs(
             nba_player_id=p.nba_player_id,
             name=p.name,
             nba_team_id=p.nba_team_id,
             age=age,
-            skills=project_skill(skill_rating(lines[p.nba_player_id]), age, SEASONS),
+            skills=project_skill(skill, age, SEASONS),
             availability=[h * g for h, g in zip(healthy, games_share)],
             salaries=salaries[p.nba_player_id],
             minutes_share=minutes_share(lines[p.nba_player_id]),
@@ -83,7 +87,74 @@ def load_teams(session: Session) -> dict[int, TeamProfile]:
     payrolls = {team_id: total for team_id, total in rows}
     return {
         t.nba_team_id: TeamProfile(
-            t.abbreviation, t.direction, t.cutting_salary, t.star_hunting, payroll=int(payrolls.get(t.nba_team_id, 0))
+            t.abbreviation,
+            t.direction,
+            t.cutting_salary,
+            t.star_hunting,
+            payroll=int(payrolls.get(t.nba_team_id, 0)),
+            wins=t.wins,
+            losses=t.losses,
         )
         for t in session.scalars(select(Team))
+    }
+
+
+TANKING_STRENGTH = 0.5  # a tanking team rests its good players, so count only half its roster's strength
+
+
+def roster_strength(players: dict[int, PlayerInputs], teams: dict[int, TeamProfile]) -> dict[int, float]:
+    """{team id: the total on-court value of its players over a normal season}.
+
+    Uses next season's availability, so one injury today doesn't move a 2029 pick.
+    """
+    strength = {tid: 0.0 for tid in teams}
+    for p in players.values():
+        if p.nba_team_id is not None:
+            strength[p.nba_team_id] += on_court_value(p.skills[0], p.availability[1], p.minutes_share)
+    for tid, team in teams.items():
+        if team.direction is TeamDirection.TANKING:
+            strength[tid] *= TANKING_STRENGTH
+    return strength
+
+
+def load_picks(
+    session: Session, players: dict[int, PlayerInputs], teams: dict[int, TeamProfile]
+) -> dict[int, PickInputs]:
+    """Every future draft pick, keyed by pick_id."""
+    rows = session.scalars(select(DraftPick).order_by(DraftPick.draft_year, DraftPick.round, DraftPick.pick_id)).all()
+    strength = roster_strength(players, teams)
+    positions = {year: predicted_positions(year, strength, teams) for year in {p.draft_year for p in rows}}
+
+    def chances(p: DraftPick, team_id: int) -> list[float]:
+        return spot_chances(p.draft_year, p.round, positions[p.draft_year][team_id], teams[team_id].abbreviation)
+
+    def market_value(p: DraftPick) -> float:
+        if p.pool_rank is not None:
+            pool = [chances(p, tid) for tid in p.pool_team_ids]
+            return expected_value(ranked_chances(pool, p.pool_rank), p.round)
+        return expected_value(chances(p, p.original_team_id), p.round)
+
+    def guaranteed_to(p: DraftPick) -> str | None:
+        """Which team is sure to end up with a pick from this slot?"""
+        if p.terms is PickTerms.CLEAN:
+            return teams[p.owner_team_id].abbreviation
+        if p.terms is PickTerms.SWAP or p.owner_team_id == p.original_team_id:
+            return teams[p.original_team_id].abbreviation  # a swap still leaves them the other team's pick
+        return None
+
+    return {
+        p.pick_id: PickInputs(
+            pick_id=p.pick_id,
+            draft_year=p.draft_year,
+            round=p.round,
+            original_team=None if p.original_team_id is None else teams[p.original_team_id].abbreviation,
+            owner_team_id=p.owner_team_id,
+            tradable=p.terms is PickTerms.CLEAN,
+            guaranteed_to=guaranteed_to(p),
+            market_value=market_value(p),
+            note=p.note,
+            pool=tuple(teams[tid].abbreviation for tid in p.pool_team_ids or []),
+            pool_rank=p.pool_rank,
+        )
+        for p in rows
     }
