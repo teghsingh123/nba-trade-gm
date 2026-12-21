@@ -29,10 +29,12 @@ uv run python -m scripts.check_db
 
 ## Data sources & credits
 
-- **Teams, rosters, player info:** [nba_api](https://github.com/swar/nba_api)
+- **Teams, rosters, player info, free agents:** [nba_api](https://github.com/swar/nba_api)
 - **Contracts:** courtesy of [cap-lab](https://github.com/lblommesteyn/cap-lab)
   by lblommesteyn, compiled from [Basketball-Reference](https://www.basketball-reference.com/contracts/players.html).
   Downloaded at run time and not redistributed in this repo.
+- **Value model ideas:** resale value, counting salary at less than full price, and ranking
+  trades by balance were inspired by cap-lab's write-ups (no code copied)
 - **Team directions:** my own judgment, in `data/team_directions.csv`
 
 ## Status
@@ -48,16 +50,12 @@ uv run python -m scripts.check_db
 
 Things the first version gets wrong, to fix later:
 
-- **PIE is lopsided.** It underrates high-scoring guards and wings (Mitchell,
-  Booker) and overrates rebounders (Duren). Blend in a scoring stat such as
-  true shooting % with usage.
+- **Skill is a rough blend.** PIE plus a scoring bonus (usage and true shooting)
+  ranks stars sensibly, but defense barely counts, so defense-first players
+  (Cason Wallace, OG Anunoby) come out too low.
 - **No team control after rookie contracts.** A player counts as gone once his
   contract ends, but teams keep young players through restricted free agency.
   So rebuilding teams undervalue young players on rookie deals.
-- **No scarcity for young stars.** The model assumes any fairly paid player
-  could be replaced at a fair price, so a 24-year-old near-All-Star on a max
-  extension (Chet Holmgren) shows little value: even a rebuilding team
-  declines him for free.
 - **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
 - **Healthy players are assumed to play every game.** Availability only counts
   days on the injury report, so Jimmy Butler (38 of 82 games in 2025-26) and

@@ -17,14 +17,17 @@ import { ApiError, proposeTrade, type RosterPlayer, type Team, type TradeResult,
 import { formatSalary, formatValue } from "./format"
 import { useRoster } from "./useRoster"
 
-type Props = { myTeam: Team; teams: Team[] }
+// A trade another screen started (Player Finder, Trade Finder): already ticked when this one opens.
+export type TradeStart = { otherAbbr: string; mySends: number[]; theirSends: number[] }
 
-export default function ProposeTrade({ myTeam, teams }: Props) {
+type Props = { myTeam: Team; teams: Team[]; start: TradeStart | null }
+
+export default function ProposeTrade({ myTeam, teams, start }: Props) {
     const otherTeams = teams.filter((t) => t.abbreviation !== myTeam.abbreviation)
 
-    const [otherAbbr, setOtherAbbr] = useState(otherTeams[0].abbreviation)
-    const [mySends, setMySends] = useState<number[]>([]) // player ids
-    const [theirSends, setTheirSends] = useState<number[]>([])
+    const [otherAbbr, setOtherAbbr] = useState(start?.otherAbbr ?? otherTeams[0].abbreviation)
+    const [mySends, setMySends] = useState<number[]>(start?.mySends ?? []) // player ids
+    const [theirSends, setTheirSends] = useState<number[]>(start?.theirSends ?? [])
     const [result, setResult] = useState<TradeResult | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [sending, setSending] = useState(false)

@@ -13,7 +13,7 @@ from app.valuation.aging import project_skill
 from app.valuation.availability import availability_by_season
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
-from app.valuation.team_lens import TeamProfile
+from app.valuation.team_lens import TeamProfile, value_to_team
 from app.valuation.trade import judge_trade
 
 M = 1_000_000
@@ -91,7 +91,6 @@ def test_injured_star_is_worth_less_this_season_to_a_win_now_team():
     assert all_in_hurt.net < all_in.net
 
 
-@pytest.mark.xfail(strict=True, reason="Known limit: no scarcity value for young stars on fair max deals (see README)")
 def test_rebuilding_team_takes_a_young_near_all_star_for_free():
     # Chet Holmgren's real numbers: 24, near-All-Star, a rising max extension, out until Jan 2.
     young_star = make_player(
@@ -100,3 +99,31 @@ def test_rebuilding_team_takes_a_young_near_all_star_for_free():
     )
     rebuilding, _ = judge_trade(team(TeamDirection.REBUILDING), [], team(TeamDirection.CONTENDING), [young_star], TODAY)
     assert rebuilding.accepts
+
+
+def test_two_role_players_do_not_add_up_to_a_superstar():
+    # The trade that exposed the old model: Josh Giddey + Tre Jones for Shai
+    # Gilgeous-Alexander. Real skill, age, minutes and contracts as of Dec 2026.
+    sga = make_player("Superstar", skill=0.238, age=28, salaries=[40.8 * M, 61.0 * M, 65.9 * M, 70.8 * M, 75.6 * M])
+    giddey = make_player("Starter", skill=0.133, age=24, salaries=[25 * M] * 3)
+    jones = make_player("Backup", skill=0.130, age=27, salaries=[8 * M] * 2)
+    sga.minutes_share, giddey.minutes_share, jones.minutes_share = 0.93, 0.84, 0.66
+
+    okc, _ = judge_trade(team(TeamDirection.CONTENDING), [sga], team(TeamDirection.SELLING), [giddey, jones], TODAY)
+    assert not okc.accepts
+    assert okc.net < -100 * M  # not even close
+
+
+def test_nobody_gives_away_a_star_on_a_max_contract():
+    # Devin Booker's numbers: a fairly paid star used to have NEGATIVE value.
+    star = make_player("Max Star", skill=0.168, age=30, salaries=[57.1 * M, 61.0 * M, 64.1 * M, 69.2 * M])
+    owner, _ = judge_trade(team(TeamDirection.RETOOLING), [star], team(TeamDirection.CONTENDING), [], TODAY)
+    assert not owner.accepts
+
+
+def test_tanking_team_sells_a_good_veteran_instead_of_giving_him_away():
+    # Lauri Markkanen's situation in Utah: no use to a tanking team, but others would pay for him.
+    tanking = team(TeamDirection.TANKING)
+    assert value_to_team(OLD_STAR.skills, OLD_STAR.availability, OLD_STAR.salaries, TODAY, tanking) < 0
+    owner, _ = judge_trade(tanking, [OLD_STAR], team(TeamDirection.CONTENDING), [], TODAY)
+    assert not owner.accepts

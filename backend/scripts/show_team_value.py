@@ -9,7 +9,7 @@ from datetime import date
 
 from app.db import SessionLocal
 from app.player_data import load_players, load_teams
-from app.valuation.team_lens import value_to_team
+from app.valuation.team_lens import player_value
 
 
 def main() -> None:
@@ -30,7 +30,7 @@ def main() -> None:
         print(f"{name} ({owner}, age {p.age}) - value to each team, $M:")
 
         rows = sorted(
-            ((value_to_team(p.skills, p.availability, p.salaries, today, t), t) for t in teams.values()),
+            ((player_value(p, t, today), t) for t in teams.values()),
             key=lambda row: row[0],
             reverse=True,
         )

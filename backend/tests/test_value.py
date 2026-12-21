@@ -28,7 +28,7 @@ def test_better_player_is_worth_more():
 
 def test_star_premium_value_grows_faster_than_skill():
     # The same +0.05 of skill is worth clearly more at the top than in the middle
-    # (about 1.4x with STAR_POWER 1.5). Require at least 1.2x: with a straight line
+    # (about 1.7x with STAR_POWER 1.75). Require at least 1.2x: with a straight line
     # the two gains are equal, and decimal rounding alone could make ">" pass.
     top_gain = on_court_value(0.20, 1.0) - on_court_value(0.15, 1.0)
     middle_gain = on_court_value(0.15, 1.0) - on_court_value(0.10, 1.0)
@@ -37,6 +37,16 @@ def test_star_premium_value_grows_faster_than_skill():
 
 def test_on_court_value_scales_with_availability():
     assert on_court_value(0.15, available=0.5) == pytest.approx(on_court_value(0.15, available=1.0) / 2)
+
+
+def test_on_court_value_scales_with_minutes():
+    # A backup who plays as well as a starter for half the minutes helps half as much.
+    assert on_court_value(0.15, 1.0, minutes_share=0.5) == pytest.approx(on_court_value(0.15, 1.0) / 2)
+
+
+def test_same_play_is_worth_more_in_later_seasons():
+    # The salary cap rises every year, so the price of good play does too.
+    assert on_court_value(0.15, 1.0, years_ahead=3) > on_court_value(0.15, 1.0, years_ahead=1) > on_court_value(0.15, 1.0)
 
 
 def test_player_injured_all_season_still_costs_his_salary():

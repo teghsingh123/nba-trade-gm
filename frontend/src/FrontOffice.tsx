@@ -1,27 +1,42 @@
 // The front office: your team at the top, a menu of what you can do, and the
-// chosen screen below it. Screens not built yet are greyed out.
+// chosen screen below it.
 
 import { useState } from "react"
 import { teamLogoUrl, type Team } from "./api"
-import ProposeTrade from "./ProposeTrade"
+import FreeAgents from "./FreeAgents"
+import ProposeTrade, { type TradeStart } from "./ProposeTrade"
 import League from "./League"
+import PlayerFinder from "./PlayerFinder"
 import Roster from "./Roster"
+import TradeFinder from "./TradeFinder"
 
-type MenuItem = { id: string; label: string; ready: boolean }
+type MenuItem = { id: string; label: string }
 
 const MENU: MenuItem[] = [
-    { id: "roster", label: "Roster", ready: true },
-    { id: "trade", label: "Propose Trade", ready: true },
-    { id: "trade-finder", label: "Trade Finder", ready: false },
-    { id: "player-finder", label: "Player Finder", ready: false },
-    { id: "free-agents", label: "Free Agents", ready: false },
-    { id: "league", label: "League", ready: true },
+    { id: "roster", label: "Roster" },
+    { id: "trade", label: "Propose Trade" },
+    { id: "trade-finder", label: "Trade Finder" },
+    { id: "player-finder", label: "Player Finder" },
+    { id: "free-agents", label: "Free Agents" },
+    { id: "league", label: "League" },
 ]
 
 type Props = { team: Team; teams: Team[]; onExit: () => void }
 
 export default function FrontOffice({ team, teams, onExit }: Props) {
     const [current, setCurrent] = useState("roster")
+    const [tradeStart, setTradeStart] = useState<TradeStart | null>(null) // from one of the finders
+
+    // The menu always opens a screen fresh, so forget any trade started earlier.
+    function openScreen(id: string) {
+        setTradeStart(null)
+        setCurrent(id)
+    }
+
+    function openTrade(start: TradeStart) {
+        setTradeStart(start)
+        setCurrent("trade")
+    }
 
     return (
         <>
@@ -45,8 +60,7 @@ export default function FrontOffice({ team, teams, onExit }: Props) {
                 {MENU.map((item) => (
                     <span key={item.id}>
                         <button
-                            onClick={() => setCurrent(item.id)}
-                            disabled={!item.ready} // greyed out = coming soon
+                            onClick={() => openScreen(item.id)}
                             style={{ fontWeight: item.id === current ? "bold" : "normal" }}
                         >
                             {item.label}
@@ -58,7 +72,10 @@ export default function FrontOffice({ team, teams, onExit }: Props) {
             <hr />
 
             {current === "roster" && <Roster team={team.abbreviation} />}
-            {current === "trade" && <ProposeTrade myTeam={team} teams={teams} />}
+            {current === "trade" && <ProposeTrade myTeam={team} teams={teams} start={tradeStart} />}
+            {current === "player-finder" && <PlayerFinder myTeam={team} onTrade={openTrade} />}
+            {current === "trade-finder" && <TradeFinder myTeam={team} teams={teams} onTrade={openTrade} />}
+            {current === "free-agents" && <FreeAgents />}
             {current === "league" && <League myTeam={team} teams={teams} />}
         </>
     )

@@ -1,11 +1,12 @@
-"""Load this season's and last season's player stats into player_season_stats.
+"""Load the last three seasons' player stats into player_season_stats.
 
 Run from the backend folder:  uv run python -m scripts.load_stats
 Add --refresh to download fresh stats instead of using the saved copies.
 Run load_players first: every stats row points at a player.
 
-Why two seasons: in December a season is only ~25 games old, so this season
-alone is noisy. The value model will blend the two.
+Why three seasons: in December a season is only ~25 games old, so this season
+alone is noisy. And a star who missed all of last season (Tyrese Haliburton)
+would look like an unknown player without the one before it.
 """
 
 import json
@@ -19,7 +20,7 @@ from app.config import REPO_ROOT
 from app.db import SessionLocal
 from app.models import Player, PlayerSeasonStats
 
-SEASONS = ["2025-26", "2026-27"]  # nba_api's season names
+SEASONS = ["2024-25", "2025-26", "2026-27"]  # nba_api's season names
 RAW_DIR = REPO_ROOT / "data" / "raw"
 SECONDS_BETWEEN_REQUESTS = 1.0
 
@@ -79,6 +80,8 @@ def build_stats(row: dict, season: int) -> PlayerSeasonStats:
         games_played=row["GP"],
         minutes_per_game=row["MIN"],
         pie=row["PIE"],
+        usage=row["USG_PCT"] or 0.0,
+        true_shooting=row["TS_PCT"] or 0.0,
     )
 
 

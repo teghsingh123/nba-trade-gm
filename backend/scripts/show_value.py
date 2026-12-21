@@ -13,9 +13,10 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import Contract, Injury, Player, PlayerSeasonStats
+from app.player_data import season_line
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
-from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
+from app.valuation.skill import CURRENT_SEASON, minutes_share, skill_rating
 from app.valuation.value import surplus_by_season
 
 SEASONS = 6  # contracts in the data run through 2031-32
@@ -33,7 +34,7 @@ def main() -> None:
         players = {p.nba_player_id: p for p in session.scalars(select(Player))}
         lines = defaultdict(list)
         for s in session.scalars(select(PlayerSeasonStats)):
-            lines[s.nba_player_id].append(SeasonLine(s.season, s.games_played, s.minutes_per_game, s.pie))
+            lines[s.nba_player_id].append(season_line(s))
         salaries = defaultdict(dict)
         for c in session.scalars(select(Contract)):
             salaries[c.nba_player_id][c.season] = c.salary
@@ -49,7 +50,9 @@ def main() -> None:
         age = age_in_season(player.birth_date, CURRENT_SEASON) if player.birth_date else DEFAULT_AGE
         skills = project_skill(skill_rating(lines[pid]), age, SEASONS)
         available = availability_by_season(injury_return.get(pid), today, SEASONS)
-        values[player.name] = surplus_by_season(skills, available, salaries[pid], today)
+        values[player.name] = surplus_by_season(
+            skills, available, salaries[pid], today, minutes_share(lines[pid])
+        )
 
     ranked = sorted(values.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
     print("Total surplus, all contract seasons ($M)")

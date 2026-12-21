@@ -13,18 +13,23 @@ from app.models import Contract, Injury, Player, PlayerSeasonStats, Team
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
 from app.valuation.player import PlayerInputs
-from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
+from app.valuation.skill import CURRENT_SEASON, SeasonLine, minutes_share, skill_rating
 from app.valuation.team_lens import TeamProfile
 
 SEASONS = 6  # contracts in the data run through 2031-32
 DEFAULT_AGE = 27  # for the rare player with no birth date
 
 
+def season_line(s: PlayerSeasonStats) -> SeasonLine:
+    """One database stats row -> the plain data the skill rating uses."""
+    return SeasonLine(s.season, s.games_played, s.minutes_per_game, s.pie, s.usage, s.true_shooting)
+
+
 def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     """Every rostered player, keyed by nba_player_id."""
     lines = defaultdict(list)
     for s in session.scalars(select(PlayerSeasonStats)):
-        lines[s.nba_player_id].append(SeasonLine(s.season, s.games_played, s.minutes_per_game, s.pie))
+        lines[s.nba_player_id].append(season_line(s))
     salaries = defaultdict(dict)
     for c in session.scalars(select(Contract)):
         salaries[c.nba_player_id][c.season] = c.salary
@@ -44,6 +49,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             skills=project_skill(skill_rating(lines[p.nba_player_id]), age, SEASONS),
             availability=availability_by_season(injury_return.get(p.nba_player_id), today, SEASONS),
             salaries=salaries[p.nba_player_id],
+            minutes_share=minutes_share(lines[p.nba_player_id]),
         )
     return result
 

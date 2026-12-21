@@ -4,7 +4,7 @@ For each team:
 
     net = value of the players it gets  -  value of the players it gives
 
-both measured with value_to_team() for THAT team. A team accepts only if its
+both measured with player_value() for THAT team. A team accepts only if its
 net is at least ACCEPT_MARGIN: real GMs don't take a dead-even deal, since
 every trade has risk and hassle.
 
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, value_to_team
+from app.valuation.team_lens import TeamProfile, player_value
 
 ACCEPT_MARGIN = 5_000_000  # a team needs to gain at least $5M of value to say yes
 
@@ -27,7 +27,7 @@ class PlayerValue:
     """One player in a trade and what he's worth to the team judging it."""
 
     name: str
-    value: float  # dollars, from value_to_team()
+    value: float  # dollars, from player_value()
 
 
 @dataclass
@@ -49,14 +49,13 @@ def judge_side(
 ) -> TeamVerdict:
     """How one team sees a trade: what it gets (incoming) vs. gives (outgoing).
 
-    Example: an all_in team (GSW) gives away Stephen Curry (worth +$13.9M to
-    GSW) and gets nothing back:
-        net = 0 - 13.9M = -$13.9M  ->  accepts = False
+    Example: a team gives away a player worth +$100M to it and gets nothing back:
+        net = 0 - 100M = -$100M  ->  accepts = False
     """
     
-    gets = [PlayerValue(p.name, value_to_team(p.skills, p.availability, p.salaries, today, team)) for p in incoming]
+    gets = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
 
-    gives = [PlayerValue(p.name, value_to_team(p.skills, p.availability, p.salaries, today, team)) for p in outgoing]
+    gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
 

@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import Injury, Player, PlayerSeasonStats
+from app.player_data import season_line
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
@@ -27,7 +28,7 @@ def main() -> None:
         lines_by_player: dict[int, list[SeasonLine]] = defaultdict(list)
         for s in session.scalars(select(PlayerSeasonStats)):
             lines_by_player[s.nba_player_id].append(
-                SeasonLine(s.season, s.games_played, s.minutes_per_game, s.pie)
+                season_line(s)
             )
         # Current injuries only (no actual return yet).
         injuries = {

@@ -14,3 +14,4 @@ class PlayerInputs:
     skills: list[float]  # projected skill, one per season from CURRENT_SEASON
     availability: list[float]  # one per season from CURRENT_SEASON
     salaries: dict[int, int]  # {season: salary}; empty = no contract
+    minutes_share: float = 1.0  # his role: 1.0 = a starter's 34 minutes a night, 0.5 = half that

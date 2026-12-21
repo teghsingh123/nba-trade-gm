@@ -32,6 +32,54 @@ export type RosterPlayer = {
   injury: Injury | null // null = healthy
 }
 
+// `A & B` means "everything in A plus everything in B".
+export type FoundPlayer = RosterPlayer & { team: string }
+
+// `?` after a name means the field can be left out: only send the filters in use.
+export type PlayerFilters = {
+  name?: string
+  position?: string
+  max_age?: number
+  max_salary?: number // whole dollars
+  healthy_only?: boolean
+}
+
+export type FreeAgent = {
+  nba_player_id: number
+  name: string
+  position: string
+  age: number
+  last_season: number // 2025 means 2025-26
+  games_played: number
+  minutes_per_game: number
+}
+
+export type FinderRequest = {
+  team: string
+  player_id: number // on your team = shop him; on another team = go get him
+  max_players: number
+  keep: number[] // your players the finder must not offer
+}
+
+export type IdeaPlayer = {
+  nba_player_id: number
+  name: string
+  salary_this_season: number | null
+}
+
+export type TradeIdea = {
+  other_team: string
+  you_send: IdeaPlayer[]
+  you_get: IdeaPlayer[]
+  your_net: number
+  their_net: number
+}
+
+export type FinderResult = {
+  total: number // all trades found; `ideas` holds only the fairest ones
+  ideas: TradeIdea[]
+}
+
 export type TradeRequest = {
   team_a: string
   team_a_sends: number[] // nba_player_ids; [] = nothing
@@ -102,11 +150,35 @@ export function getRoster(abbreviation: string): Promise<RosterPlayer[]> {
   return request<RosterPlayer[]>(`/teams/${abbreviation}/roster`)
 }
 
-/** Send a trade; both teams' verdicts and the other GM's reply come back. */
-export function proposeTrade(trade: TradeRequest): Promise<TradeResult> {
-  return request<TradeResult>("/trades", {
+/** Players on any team that match every filter, highest salary first. */
+export function searchPlayers(filters: PlayerFilters): Promise<FoundPlayer[]> {
+  // URLSearchParams builds "position=C&max_age=25" and escapes special characters.
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) params.set(key, String(value))
+  }
+  return request<FoundPlayer[]>(`/players?${params}`)
+}
+
+/** Players on no team, most minutes in their latest season first. */
+export function getFreeAgents(): Promise<FreeAgent[]> {
+  return request<FreeAgent[]>("/free-agents")
+}
+
+function post<T>(path: string, data: unknown): Promise<T> {
+  return request<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(trade),
+    body: JSON.stringify(data),
   })
+}
+
+/** Trades the other team's GM would accept, fairest first. */
+export function findTrades(finder: FinderRequest): Promise<FinderResult> {
+  return post<FinderResult>("/trade-finder", finder)
+}
+
+/** Send a trade; both teams' verdicts and the other GM's reply come back. */
+export function proposeTrade(trade: TradeRequest): Promise<TradeResult> {
+  return post<TradeResult>("/trades", trade)
 }

@@ -10,7 +10,8 @@ skill, injuries and contract); teams differ in which seasons they care about:
 - Season weights come from the team's direction. A contender weights this
   season heavily; a tanking team barely cares about it and wants 2029.
 - Salary is NOT weighted by season: money spent is money spent, whatever
-  the team's plans. A cutting_salary team counts every dollar extra.
+  the team's plans. Every team counts it at SALARY_WEIGHT, and a
+  cutting_salary team counts it extra.
 - A star_hunting team pays a bit extra for stars.
 """
 
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.models import TeamDirection
+from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import on_court_value, season_fraction_left
 
@@ -34,7 +36,12 @@ SEASON_WEIGHTS = {
     TeamDirection.ALL_IN:     [2.0, 1.3, 0.8, 0.6, 0.5, 0.4],
 }
 
-CUTTING_SALARY_COST = 1.4  # a cutting_salary team feels each dollar as $1.40
+# A dollar of salary hurts less than a dollar of play helps. Most teams are over
+# the salary cap, so dumping a star's $57M doesn't let them go buy another star.
+# At 1.0 the model gave Booker and Mitchell away for free. cap-lab found the same
+# when it fitted its weights to real trades: teams care much less about money.
+SALARY_WEIGHT = 0.7
+CUTTING_SALARY_COST = 1.4  # a cutting_salary team feels each dollar 1.4 times as much
 STAR_PIE = 0.15  # projected skill that counts as a star
 STAR_HUNTING_BONUS = 1.25  # a star_hunting team values a star's play 25% more
 
@@ -50,12 +57,14 @@ class TeamProfile:
 
     @property
     def cost_weight(self) -> float:
-        return CUTTING_SALARY_COST if self.cutting_salary else 1.0
+        return SALARY_WEIGHT * (CUTTING_SALARY_COST if self.cutting_salary else 1.0)
 
 
-def team_on_court_value(skill: float, available: float, team: TeamProfile) -> float:
+def team_on_court_value(
+    skill: float, available: float, team: TeamProfile, minutes_share: float = 1.0, years_ahead: int = 0
+) -> float:
     """on_court_value, plus the star_hunting bonus when it applies."""
-    value = on_court_value(skill, available)
+    value = on_court_value(skill, available, minutes_share, years_ahead)
     if team.star_hunting and skill >= STAR_PIE:
         value *= STAR_HUNTING_BONUS
     return value
@@ -67,6 +76,7 @@ def value_to_team(
     salaries: dict[int, int],
     today: date,
     team: TeamProfile,
+    minutes_share: float = 1.0,
 ) -> float:
     """A player's total value to one team, in dollars (the formula at the top).
 
@@ -75,9 +85,9 @@ def value_to_team(
 
     Example, today = Oct 1 (before the season, so fraction left = 1.0),
     one season: skill 0.20, fully available, $50M salary:
-        on-court value = $119.5M
-        contending team (weight 1.5):  1.5 * 119.5M - 50M = +$129.2M
-        tanking team    (weight 0.1):  0.1 * 119.5M - 50M = -$38.1M
+        on-court value = $127.5M
+        contending team (weight 1.5):  1.5 * 127.5M - 0.7 * 50M = +$156M
+        tanking team    (weight 0.1):  0.1 * 127.5M - 0.7 * 50M = -$22M
     """
     total = 0.0
 
@@ -87,10 +97,43 @@ def value_to_team(
             continue
 
         weight = SEASON_WEIGHTS[team.direction][i]
-        on_court = team_on_court_value(skill, available, team)
+        on_court = team_on_court_value(skill, available, team, minutes_share, i)
         cost = salaries[season] * team.cost_weight
         fraction_left = season_fraction_left(season, today)
 
         total = total + (weight * on_court - cost) * fraction_left
 
     return total
+
+
+# Two typical buyers: one that wants to win now, one that wants the future.
+BUYERS = [
+    TeamProfile("NOW", TeamDirection.BUYING),
+    TeamProfile("FUT", TeamDirection.REBUILDING),
+]
+RESALE_SHARE = 0.5  # the share of the market price a GM can count on getting (cap-lab uses half too)
+
+
+def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
+    """What a player is worth to a team in a trade: the number judge_trade() uses.
+
+    Usually that's value_to_team(). But a team that has no use for him can still
+    trade him to a team that does, so he's never worth less than RESALE_SHARE of
+    what a typical buyer would pay.
+
+    Example: Lauri Markkanen on tanking Utah. On the court he doesn't help them,
+    so value_to_team() is negative. Without resale value Utah would give him away.
+
+    A bad contract has no buyer, so it stays negative.
+    """
+
+    def value_for(t: TeamProfile) -> float:
+        return value_to_team(
+            player.skills, player.availability, player.salaries, today, t, player.minutes_share
+        )
+
+    own = value_for(team)
+    market = max(value_for(buyer) for buyer in BUYERS)
+    if market <= 0:
+        return own
+    return max(own, RESALE_SHARE * market)

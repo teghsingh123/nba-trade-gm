@@ -28,9 +28,9 @@ from anthropic import beta_tool
 
 from app.config import settings
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, value_to_team
+from app.valuation.team_lens import TeamProfile, player_value
 from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict
-from app.valuation.skill import CURRENT_SEASON
+from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 
 log = logging.getLogger(__name__)
 
@@ -172,7 +172,7 @@ def _trade_brief(gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: l
 def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> dict:
     """What the GM can learn about one player: a JSON-ready dict (plain str/int/float/list/dict values)."""
 
-    value = round(value_to_team(player.skills, player.availability, player.salaries, today, gm_team))
+    value = round(player_value(player, gm_team, today))
 
     seasons = []
 
@@ -192,6 +192,7 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "name": player.name,
         "age": player.age,
         "contract_years_left": len(player.salaries),
+        "minutes_per_game": round(player.minutes_share * STARTER_MINUTES),
         "value_to_your_team": value,
         "seasons": seasons,
         "cutting_salary": gm_team.cutting_salary,

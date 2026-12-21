@@ -8,7 +8,7 @@ Each class is one JSON object. FastAPI uses them to:
 
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from typing import Literal
 
@@ -35,6 +35,50 @@ class RosterPlayerOut(BaseModel):
     salary_this_season: int | None  # None = no contract in our data
     contract_years_left: int
     injury: InjuryOut | None  # None = healthy
+
+
+class PlayerSearchOut(RosterPlayerOut):
+    """A roster player plus their team (inherits every field above)."""
+
+    team: str  # abbreviation, "GSW"
+
+
+class FreeAgentOut(BaseModel):
+    nba_player_id: int
+    name: str
+    position: str
+    age: int
+    last_season: int  # 2025 means 2025-26
+    games_played: int  # in that season
+    minutes_per_game: float
+
+
+class FinderRequest(BaseModel):
+    """If player_id is on your team, you're shopping him; otherwise you want him."""
+
+    team: str
+    player_id: int
+    max_players: int = Field(default=2, ge=1, le=3)  # biggest package to try
+    keep: list[int] = []  # your players the finder must not offer
+
+
+class IdeaPlayerOut(BaseModel):
+    nba_player_id: int
+    name: str
+    salary_this_season: int | None
+
+
+class TradeIdeaOut(BaseModel):
+    other_team: str
+    you_send: list[IdeaPlayerOut]
+    you_get: list[IdeaPlayerOut]
+    your_net: int
+    their_net: int
+
+
+class FinderResult(BaseModel):
+    total: int  # how many trades were found; ideas holds only the fairest ones
+    ideas: list[TradeIdeaOut]
 
 
 class TradeRequest(BaseModel):

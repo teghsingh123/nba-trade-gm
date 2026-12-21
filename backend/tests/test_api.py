@@ -21,6 +21,7 @@ from app.main import app
 CURRY = 201939  # GSW
 LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
+BRIDGES = 1628969  # NYK; the model sees his long contract as a bad one
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +76,128 @@ def test_roster_unknown_team_is_404(client):
     assert client.get("/teams/XYZ/roster").status_code == 404
 
 
+# --- GET /players: search ---------------------------------------------------
+
+
+def search(client, **filters) -> list[dict]:
+    response = client.get("/players", params=filters)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_search_without_filters_covers_every_team(client):
+    assert len({p["team"] for p in search(client)}) == 30
+
+
+def test_search_by_part_of_a_name(client):
+    [curry] = [p for p in search(client, name="CURRY") if p["nba_player_id"] == CURRY]
+    assert curry["team"] == "GSW"
+
+
+def test_search_ignores_accents(client):
+    assert "Luka Dončić" in [p["name"] for p in search(client, name="doncic")]
+
+
+@pytest.mark.parametrize("position", ["G", "F", "C"])
+def test_search_by_position_includes_mixed_positions(client, position):
+    positions = {p["position"] for p in search(client, position=position)}
+    assert all(position in p.split("-") for p in positions)
+    assert any("-" in p for p in positions)  # "G-F" players too, not only "G"
+
+
+def test_search_limits_are_inclusive(client):
+    [curry] = [p for p in search(client, name="stephen curry")]
+    age, salary = curry["age"], curry["salary_this_season"]
+    assert search(client, name="stephen curry", max_age=age, max_salary=salary) == [curry]
+    assert search(client, name="stephen curry", max_age=age - 1) == []
+    assert search(client, name="stephen curry", max_salary=salary - 1) == []
+
+
+def test_search_max_salary_leaves_out_unknown_salaries(client):
+    players = search(client, max_salary=5_000_000)
+    assert players
+    assert all(p["salary_this_season"] is not None and p["salary_this_season"] <= 5_000_000 for p in players)
+
+
+def test_search_healthy_only(client):
+    everyone = search(client)
+    healthy = search(client, healthy_only=True)
+    assert healthy == [p for p in everyone if p["injury"] is None]
+
+
+def test_search_is_sorted_by_salary(client):
+    salaries = [p["salary_this_season"] or 0 for p in search(client)]
+    assert salaries == sorted(salaries, reverse=True)
+
+
+def test_search_no_match_is_an_empty_list(client):
+    assert search(client, name="zzzz") == []
+
+
+@pytest.mark.parametrize("filters", [{"position": "QB"}, {"max_age": "old"}, {"max_salary": -1}])
+def test_search_bad_filter_is_422(client, filters):
+    assert client.get("/players", params=filters).status_code == 422
+
+
+# --- GET /free-agents -------------------------------------------------------
+
+
+def test_free_agents_are_on_no_team(client):
+    free_agents = client.get("/free-agents").json()
+    if not free_agents:
+        pytest.skip("free agents not loaded (run scripts.load_free_agents)")
+    ids = [p["nba_player_id"] for p in free_agents]
+    assert len(ids) == len(set(ids))  # two seasons of stats must not list a player twice
+    assert not set(ids) & {p["nba_player_id"] for p in search(client)}
+
+
+# --- POST /trade-finder -----------------------------------------------------
+
+
+def find(client, team: str, player_id: int, **options) -> dict:
+    response = client.post("/trade-finder", json={"team": team, "player_id": player_id, **options})
+    assert response.status_code == 200
+    return response.json()
+
+
+def ids_of(players: list[dict]) -> list[int]:
+    return [p["nba_player_id"] for p in players]
+
+
+def test_finder_ideas_are_accepted_by_the_real_trade_endpoint(client):
+    """The promise of the whole screen: propose an idea and their GM says yes."""
+    ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3)["ideas"]
+    assert ideas
+    for idea in ideas[:3]:
+        body = trade("GSW", ids_of(idea["you_send"]), idea["other_team"], ids_of(idea["you_get"]))
+        assert client.post("/trades", json=body).json()["team_b"]["accepts"] is True
+
+
+def test_finder_never_offers_players_you_keep(client):
+    ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3, keep=[CURRY])["ideas"]
+    assert all(CURRY not in ids_of(i["you_send"]) for i in ideas)
+
+
+def test_finder_shops_your_own_player_to_other_teams(client):
+    ideas = find(client, "GSW", CURRY)["ideas"]
+    assert ideas
+    teams = [i["other_team"] for i in ideas]
+    assert "GSW" not in teams and len(teams) == len(set(teams))
+    assert all(ids_of(i["you_send"]) == [CURRY] for i in ideas)
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        ({"team": "XYZ", "player_id": CURRY}, 404),
+        ({"team": "GSW", "player_id": 1}, 404),
+        ({"team": "GSW", "player_id": CURRY, "max_players": 9}, 422),
+    ],
+)
+def test_finder_bad_requests(client, body, status):
+    assert client.post("/trade-finder", json=body).status_code == status
+
+
 # --- POST /trades: good trades ----------------------------------------------
 
 
@@ -116,17 +239,17 @@ def test_giving_away_a_star_for_nothing_is_declined(client):
 
 def test_team_b_gm_replies_with_fallback(client):
     """Only team B has an AI GM; with no key its reply comes from the template."""
-    body = client.post("/trades", json=trade("GSW", [CURRY], "UTA", [])).json()
+    body = client.post("/trades", json=trade("NYK", [BRIDGES], "UTA", [])).json()
     assert body["gm_source"] == "fallback"
     assert body["gm_message"].startswith("We'll pass")  # UTA declines
-    assert "Stephen Curry" in body["gm_message"]
+    assert "Mikal Bridges" in body["gm_message"]
 
 
 def test_gm_speaks_for_team_b_not_team_a(client):
-    """GSW (team A) accepts Davis-for-nothing; WAS (team B) accepts too, and the reply is WAS's."""
-    body = client.post("/trades", json=trade("GSW", [], "WAS", [ANTHONY_DAVIS])).json()
-    # WAS's salary-dump sentence, not GSW's "Getting Anthony Davis for nothing" one
-    assert body["gm_message"].startswith("Deal. We're happy to move Anthony Davis")
+    """NYK (team B) dumps a bad contract on GSW (team A): the reply is NYK's yes, not GSW's no."""
+    body = client.post("/trades", json=trade("GSW", [], "NYK", [BRIDGES])).json()
+    assert body["team_a"]["accepts"] is False
+    assert body["gm_message"].startswith("Deal. We're happy to move Mikal Bridges")
 
 
 # --- POST /trades: bad requests ---------------------------------------------

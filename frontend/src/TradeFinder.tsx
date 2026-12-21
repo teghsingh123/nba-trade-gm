@@ -1,0 +1,228 @@
+// Trade Finder: pick a player and get trades the other GM would say yes to.
+//
+//  (o) Get a player   ( ) Trade away a player
+//  Team [Denver Nuggets v]  Player [Nikola Jokić v]
+//  Most players in the package [2 v]
+//  Don't offer: [x] Lauri Markkanen  [ ] Keyonte George ...
+//  [Find trades]
+//
+//  Team  You send            You get              Your value  Their value
+//  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
+
+import { useState } from "react"
+import { findTrades, type FinderResult, type IdeaPlayer, type Team } from "./api"
+import { formatSalary, formatValue } from "./format"
+import { type TradeStart } from "./ProposeTrade"
+import { useRoster } from "./useRoster"
+
+type Goal = "get" | "shop"
+type Props = { myTeam: Team; teams: Team[]; onTrade: (start: TradeStart) => void }
+
+export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
+    const otherTeams = teams.filter((t) => t.abbreviation !== myTeam.abbreviation)
+
+    const [goal, setGoal] = useState<Goal>("get")
+    const [otherAbbr, setOtherAbbr] = useState(otherTeams[0].abbreviation)
+    const [playerId, setPlayerId] = useState<number | null>(null)
+    const [maxPlayers, setMaxPlayers] = useState(2)
+    const [keep, setKeep] = useState<number[]>([]) // my players not to offer
+
+    const [result, setResult] = useState<FinderResult | null>(null)
+    const [error, setError] = useState<string | null>(null)
+    const [searching, setSearching] = useState(false)
+
+    const mine = useRoster(myTeam.abbreviation)
+    const theirs = useRoster(otherAbbr)
+    const choices = goal === "get" ? theirs : mine // whose players the Player list shows
+
+    // Any change to the question makes the old answer wrong, so clear it.
+    function clearAnswer() {
+        setResult(null)
+        setError(null)
+    }
+
+    function changeGoal(newGoal: Goal) {
+        setGoal(newGoal)
+        setPlayerId(null)
+        clearAnswer()
+    }
+
+    function changeTeam(abbr: string) {
+        setOtherAbbr(abbr)
+        setPlayerId(null)
+        clearAnswer()
+    }
+
+    function toggleKeep(id: number) {
+        setKeep(keep.includes(id) ? keep.filter((x) => x !== id) : [...keep, id])
+        clearAnswer()
+    }
+
+    function search() {
+        if (playerId === null) return
+        setSearching(true)
+        clearAnswer()
+        findTrades({ team: myTeam.abbreviation, player_id: playerId, max_players: maxPlayers, keep })
+            .then(setResult)
+            .catch((e: Error) => setError(e.message))
+            .finally(() => setSearching(false))
+    }
+
+    return (
+        <>
+            <h2>Trade Finder</h2>
+
+            {/* disabled while searching, so the answer always matches the form.
+                A fieldset switches off everything inside it at once. */}
+            <fieldset disabled={searching} style={{ border: "none", padding: 0, margin: 0 }}>
+                <p>
+                    <label>
+                        <input type="radio" name="goal" checked={goal === "get"} onChange={() => changeGoal("get")} /> Get a
+                        player
+                    </label>{" "}
+                    <label>
+                        <input type="radio" name="goal" checked={goal === "shop"} onChange={() => changeGoal("shop")} />{" "}
+                        Trade away a player
+                    </label>
+                </p>
+
+                <p>
+                    {goal === "get" && (
+                        <label>
+                            Team{" "}
+                            <select value={otherAbbr} onChange={(e) => changeTeam(e.target.value)}>
+                                {otherTeams.map((t) => (
+                                    <option key={t.abbreviation} value={t.abbreviation}>
+                                        {t.city} {t.nickname}
+                                    </option>
+                                ))}
+                            </select>{" "}
+                        </label>
+                    )}
+                    <label>
+                        Player{" "}
+                        <select
+                            value={playerId ?? ""}
+                            onChange={(e) => {
+                                setPlayerId(e.target.value ? Number(e.target.value) : null)
+                                clearAnswer()
+                            }}
+                        >
+                            <option value="">{choices.loading ? "Loading..." : "Pick a player"}</option>
+                            {choices.players.map((p) => (
+                                <option key={p.nba_player_id} value={p.nba_player_id}>
+                                    {p.name} ({formatSalary(p.salary_this_season)})
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </p>
+                {choices.error && <p className="bad">Could not load the roster: {choices.error}</p>}
+
+                <p>
+                    <label>
+                        {goal === "get" ? "Most players you'd send" : "Most players you'd get back"}{" "}
+                        <select
+                            value={maxPlayers}
+                            onChange={(e) => {
+                                setMaxPlayers(Number(e.target.value))
+                                clearAnswer()
+                            }}
+                        >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                        </select>
+                    </label>
+                </p>
+
+                {goal === "get" && (
+                    <>
+                        <p>Don't offer these players:</p>
+                        <div className="keep-list">
+                            {mine.players.map((p) => (
+                                <label key={p.nba_player_id}>
+                                    <input
+                                        type="checkbox"
+                                        checked={keep.includes(p.nba_player_id)}
+                                        onChange={() => toggleKeep(p.nba_player_id)}
+                                    />{" "}
+                                    {p.name}
+                                </label>
+                            ))}
+                        </div>
+                    </>
+                )}
+
+                <p>
+                    <button onClick={search} disabled={playerId === null}>
+                        {searching ? "Searching..." : "Find trades"}
+                    </button>
+                </p>
+            </fieldset>
+
+            {error && <p className="bad">Could not search: {error}</p>}
+            {result && <Ideas result={result} goal={goal} onTrade={onTrade} />}
+        </>
+    )
+}
+
+function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; onTrade: Props["onTrade"] }) {
+    if (result.ideas.length === 0) {
+        return (
+            <p>
+                {goal === "get"
+                    ? "Their GM turns down everything you could offer. Try more players, or protect fewer."
+                    : "No team would take him for anything of theirs."}
+            </p>
+        )
+    }
+
+    return (
+        <>
+            <p>
+                {goal === "get"
+                    ? `Their GM would accept ${result.total} ${result.total === 1 ? "offer" : "offers"}.`
+                    : `${result.total} ${result.total === 1 ? "team" : "teams"} would deal. This is the fairest offer from each.`}{" "}
+                {result.total > result.ideas.length && `Showing the ${result.ideas.length} fairest.`}
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Team</th>
+                        <th>You send</th>
+                        <th>You get</th>
+                        <th>Value to you</th>
+                        <th>Value to them</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {result.ideas.map((idea) => {
+                        const mySends = idea.you_send.map((p) => p.nba_player_id)
+                        const theirSends = idea.you_get.map((p) => p.nba_player_id)
+                        return (
+                            // the ids together are unique to each trade, so they make a good key
+                            <tr key={[...mySends, "for", ...theirSends].join("-")}>
+                                <td>{idea.other_team}</td>
+                                <td>{playerNames(idea.you_send)}</td>
+                                <td>{playerNames(idea.you_get)}</td>
+                                <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
+                                <td>{formatValue(idea.their_net)}</td>
+                                <td>
+                                    <button onClick={() => onTrade({ otherAbbr: idea.other_team, mySends, theirSends })}>
+                                        Open trade
+                                    </button>
+                                </td>
+                            </tr>
+                        )
+                    })}
+                </tbody>
+            </table>
+        </>
+    )
+}
+
+function playerNames(players: IdeaPlayer[]): string {
+    return players.map((p) => `${p.name} (${formatSalary(p.salary_this_season)})`).join(", ")
+}

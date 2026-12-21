@@ -4,20 +4,28 @@ Run from the backend folder:  uv run uvicorn app.main:app --reload
 Then open http://localhost:8000/docs to try every endpoint in the browser.
 """
 
+import unicodedata
 from collections.abc import Iterator
 from datetime import date
+from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Injury, Player, Team
+from app.models import Injury, Player, PlayerSeasonStats, Team
 from app.player_data import load_players, load_teams
 from app.schemas import (
+    FinderRequest,
+    FinderResult,
+    FreeAgentOut,
+    IdeaPlayerOut,
     InjuryOut,
+    PlayerSearchOut,
+    TradeIdeaOut,
     RosterPlayerOut,
     TeamOut,
     TradeRequest,
@@ -25,11 +33,14 @@ from app.schemas import (
     TeamVerdictOut,
     TradeResult,  
 )
+from app.valuation.finder import get_player, shop_player
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
 from app.ai_gm import gm_reply
 
+
+MAX_IDEAS = 25  # the Trade Finder can find hundreds; send only the fairest
 
 app = FastAPI(title="NBA Trade GM", version="0.1.0")
 
@@ -69,6 +80,31 @@ def list_teams(session: Session = Depends(get_session)):
     ]
 
 
+def open_injuries(session: Session) -> dict[int, Injury]:
+    """Current injuries (no actual return date yet), keyed by nba_player_id."""
+    return {
+        i.nba_player_id: i
+        for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
+    }
+
+
+def to_roster_player(p: Player, inputs: PlayerInputs, injury: Injury | None) -> RosterPlayerOut:
+    """One database player as JSON. Shared by the roster and the player search."""
+    return RosterPlayerOut(
+        nba_player_id=p.nba_player_id,
+        name=p.name,
+        position=p.position,
+        age=inputs.age,
+        salary_this_season=inputs.salaries.get(CURRENT_SEASON),
+        contract_years_left=len(inputs.salaries),
+        injury=InjuryOut(
+            injury_type=injury.injury_type,
+            status=injury.status.value,
+            expected_return_date=injury.expected_return_date,
+        ) if injury else None,
+    )
+
+
 @app.get("/teams/{abbreviation}/roster", response_model=list[RosterPlayerOut])
 def team_roster(abbreviation: str, session: Session = Depends(get_session)):
     """One team's players, with contract and injury, for building a trade."""
@@ -77,34 +113,152 @@ def team_roster(abbreviation: str, session: Session = Depends(get_session)):
         raise HTTPException(status_code=404, detail=f"Unknown team: {abbreviation}")
 
     inputs = load_players(session, date.today())
-    injuries = {
-        i.nba_player_id: i
-        for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
-    }
+    injuries = open_injuries(session)
     players = session.scalars(
         select(Player).where(Player.nba_team_id == team.nba_team_id).order_by(Player.name)
     )
 
-    roster = []
-    for p in players:
-        salaries = inputs[p.nba_player_id].salaries
-        injury = injuries.get(p.nba_player_id)
-        roster.append(
-            RosterPlayerOut(
-                nba_player_id=p.nba_player_id,
-                name=p.name,
-                position=p.position,
-                age=inputs[p.nba_player_id].age,
-                salary_this_season=salaries.get(CURRENT_SEASON),
-                contract_years_left=len(salaries),
-                injury=InjuryOut(
-                    injury_type=injury.injury_type,
-                    status=injury.status.value,
-                    expected_return_date=injury.expected_return_date,
-                ) if injury else None,
-            )
+    return [
+        to_roster_player(p, inputs[p.nba_player_id], injuries.get(p.nba_player_id))
+        for p in players
+    ]
+
+
+def plain_text(text: str) -> str:
+    """Lowercase with the accents removed, so "doncic" finds "Dončić".
+
+    NFKD splits an accented letter into the letter plus a separate accent mark;
+    then we drop the marks.
+    """
+    split = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in split if not unicodedata.combining(c)).lower()
+
+
+@app.get("/players", response_model=list[PlayerSearchOut])
+def search_players(
+    name: str = "",
+    position: Literal["G", "F", "C"] | None = None,
+    max_age: int | None = Query(default=None, ge=0),
+    max_salary: int | None = Query(default=None, ge=0),
+    healthy_only: bool = False,
+    session: Session = Depends(get_session),
+):
+    """Players on any team that match every filter given, highest salary first.
+
+    The filters are query parameters: /players?position=C&max_age=25
+    A max_salary leaves out players with no contract in our data, because we
+    can't tell what they cost.
+    """
+    inputs = load_players(session, date.today())
+    injuries = open_injuries(session)
+    wanted_name = plain_text(name.strip())
+
+    # A join puts each player next to their team; players without one are left out.
+    rows = session.execute(
+        select(Player, Team.abbreviation).join(Team, Player.nba_team_id == Team.nba_team_id)
+    )
+
+    found = []
+    for p, team in rows:
+        player = to_roster_player(p, inputs[p.nba_player_id], injuries.get(p.nba_player_id))
+        salary = player.salary_this_season
+
+        if wanted_name not in plain_text(p.name):
+            continue
+        if position is not None and position not in p.position.split("-"):  # "G-F" counts as both
+            continue
+        if max_age is not None and player.age > max_age:
+            continue
+        if max_salary is not None and (salary is None or salary > max_salary):
+            continue
+        if healthy_only and player.injury is not None:
+            continue
+        found.append(PlayerSearchOut(**player.model_dump(), team=team))
+
+    # Highest salary first (no contract counts as 0), then by name.
+    return sorted(found, key=lambda x: (-(x.salary_this_season or 0), x.name))
+
+
+@app.get("/free-agents", response_model=list[FreeAgentOut])
+def list_free_agents(session: Session = Depends(get_session)):
+    """Players on no team, with their latest season's playing time, most minutes first."""
+    inputs = load_players(session, date.today())
+    rows = session.execute(
+        select(Player, PlayerSeasonStats)
+        .join(PlayerSeasonStats, Player.nba_player_id == PlayerSeasonStats.nba_player_id)
+        .where(Player.nba_team_id.is_(None))
+        .order_by(PlayerSeasonStats.season)
+    )
+    # One row per season comes back, oldest first, so a later season replaces an earlier one.
+    latest = {p.nba_player_id: (p, stats) for p, stats in rows}
+
+    free_agents = [
+        FreeAgentOut(
+            nba_player_id=p.nba_player_id,
+            name=p.name,
+            position=p.position,
+            age=inputs[p.nba_player_id].age,
+            last_season=stats.season,
+            games_played=stats.games_played,
+            minutes_per_game=stats.minutes_per_game,
         )
-    return roster
+        for p, stats in latest.values()
+    ]
+    return sorted(free_agents, key=lambda f: f.games_played * f.minutes_per_game, reverse=True)
+
+
+@app.post("/trade-finder", response_model=FinderResult)
+def trade_finder(request: FinderRequest, session: Session = Depends(get_session)):
+    """Trades the other team's GM would accept, fairest first.
+
+    Ask for another team's player: which of your players would they take?
+    Ask for your own player: what's the fairest offer from each team?
+    """
+    today = date.today()
+    players = load_players(session, today)
+    teams = load_teams(session)
+
+    my_id = next((tid for tid, t in teams.items() if t.abbreviation == request.team.upper()), None)
+    if my_id is None:
+        raise HTTPException(status_code=404, detail=f"Unknown team: {request.team}")
+    player = players.get(request.player_id)
+    if player is None:
+        raise HTTPException(status_code=404, detail=f"No player with id {request.player_id}")
+    if player.nba_team_id is None:
+        raise HTTPException(status_code=400, detail=f"{player.name} is a free agent, so there is no team to trade with")
+
+    rosters: dict[int, list[PlayerInputs]] = {tid: [] for tid in teams}
+    for p in players.values():
+        if p.nba_team_id is not None:
+            rosters[p.nba_team_id].append(p)
+
+    if player.nba_team_id == my_id:
+        others = [(team, rosters[tid]) for tid, team in teams.items() if tid != my_id]
+        ideas = shop_player(teams[my_id], player, others, request.max_players, today)
+    else:
+        offerable = [p for p in rosters[my_id] if p.nba_player_id not in request.keep]
+        other = teams[player.nba_team_id]
+        ideas = get_player(teams[my_id], offerable, other, player, request.max_players, today)
+
+    def to_out(group: list[PlayerInputs]) -> list[IdeaPlayerOut]:
+        return [
+            IdeaPlayerOut(nba_player_id=p.nba_player_id, name=p.name, salary_this_season=p.salaries.get(CURRENT_SEASON))
+            for p in group
+        ]
+
+    return FinderResult(
+        total=len(ideas),
+        ideas=[
+            TradeIdeaOut(
+                other_team=idea.other_team,
+                you_send=to_out(idea.you_send),
+                you_get=to_out(idea.you_get),
+                your_net=round(idea.your_net),
+                their_net=round(idea.their_net),
+            )
+            for idea in ideas[:MAX_IDEAS]
+        ],
+    )
 
 
 @app.post("/trades", response_model=TradeResult)

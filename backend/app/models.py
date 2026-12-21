@@ -130,6 +130,8 @@ class PlayerSeasonStats(Base):
     games_played: Mapped[int]
     minutes_per_game: Mapped[float]
     pie: Mapped[float]  # Player Impact Estimate: share of game production, ~0.10 is average
+    usage: Mapped[float]  # share of his team's plays he finishes while on the court, 0.20 is average
+    true_shooting: Mapped[float]  # points per shot, counting threes and free throws, ~0.57 is average
 
     __table_args__ = (
         CheckConstraint("games_played >= 0", name="games_non_negative"),

@@ -43,3 +43,10 @@ td {
 .bad {
   color: #c00;
 }
+
+/* Trade Finder: the "don't offer" checkboxes, in 3 columns */
+.keep-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
