@@ -22,6 +22,8 @@ CURRY = 201939  # GSW
 LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
 BRIDGES = 1628969  # NYK; the model sees his long contract as a bad one
+HOLMGREN = 1631096  # OKC
+# Memphis (MEM) is the one team far enough under the salary cap to take a big contract for nothing.
 
 
 @pytest.fixture(scope="module")
@@ -230,29 +232,35 @@ def test_net_is_gets_minus_gives(client):
 
 
 def test_giving_away_a_star_for_nothing_is_declined(client):
-    body = client.post("/trades", json=trade("gsw", [CURRY], "UTA", [])).json()
-    gsw = body["team_a"]
-    assert gsw["gets"] == []
-    assert gsw["net"] < 0
-    assert gsw["accepts"] is False
+    body = client.post("/trades", json=trade("okc", [HOLMGREN], "MEM", [])).json()
+    okc = body["team_a"]
+    assert okc["gets"] == []
+    assert okc["net"] < 0
+    assert okc["accepts"] is False
 
 
 def test_team_b_gm_replies_with_fallback(client):
     """Only team B has an AI GM; with no key its reply comes from the template."""
-    body = client.post("/trades", json=trade("NYK", [BRIDGES], "UTA", [])).json()
+    body = client.post("/trades", json=trade("NYK", [BRIDGES], "MEM", [])).json()
     assert body["gm_source"] == "fallback"
-    assert body["gm_message"].startswith("We'll pass")  # UTA declines
+    assert body["gm_message"].startswith("We'll pass")  # MEM declines
     assert "Mikal Bridges" in body["gm_message"]
 
 
 def test_gm_speaks_for_team_b_not_team_a(client):
-    """NYK (team B) dumps a bad contract on GSW (team A): the reply is NYK's yes, not GSW's no."""
-    body = client.post("/trades", json=trade("GSW", [], "NYK", [BRIDGES])).json()
+    """NYK (team B) dumps a bad contract on MEM (team A): the reply is NYK's yes, not MEM's no."""
+    body = client.post("/trades", json=trade("MEM", [], "NYK", [BRIDGES])).json()
     assert body["team_a"]["accepts"] is False
     assert body["gm_message"].startswith("Deal. We're happy to move Mikal Bridges")
 
 
 # --- POST /trades: bad requests ---------------------------------------------
+
+
+def test_trade_the_salary_rules_block_is_400_and_explained(client):
+    response = client.post("/trades", json=trade("GSW", [], "NYK", [BRIDGES]))  # no cap room for him
+    assert response.status_code == 400
+    assert "GSW would take back" in response.json()["detail"]
 
 
 def test_same_team_on_both_sides_is_400(client):

@@ -85,6 +85,16 @@ def test_nobody_takes_a_bad_contract_for_a_good_player():
     assert get_player(CONTENDER, [ROSTER[4]], REBUILDER, TARGET, 1, TODAY) == []
 
 
+def test_finder_skips_trades_the_salary_rules_block():
+    # Over the first apron, a team can't take back more salary than it sends.
+    rich = TeamProfile("CON", TeamDirection.CONTENDING, payroll=215 * M)
+    ideas = get_player(rich, ROSTER, REBUILDER, TARGET, 3, TODAY)
+    free = get_player(CONTENDER, ROSTER, REBUILDER, TARGET, 3, TODAY)
+    sent = [sum(p.salaries[CURRENT_SEASON] for p in i.you_send) for i in ideas]
+    assert ideas and min(sent) >= 35 * M
+    assert len(ideas) < len(free)
+
+
 def test_shop_player_gives_the_fairest_offer_per_team():
     others = [(REBUILDER, [TARGET, make_player(98, 0.10, 6 * M)]), (TeamProfile("TNK", TeamDirection.TANKING), [])]
     offers = shop_player(CONTENDER, ROSTER[0], others, 2, TODAY)

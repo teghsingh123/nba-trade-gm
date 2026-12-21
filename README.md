@@ -56,6 +56,9 @@ Things the first version gets wrong, to fix later:
 - **After a contract ends, only stars keep value.** A team is assumed to have a
   60% chance of keeping its own star. Restricted free agency (which lets teams
   keep players coming off rookie deals) isn't modeled.
+- **Salary rules are simplified.** Trades must pass the cap, matching and apron
+  rules (`backend/app/valuation/salary_rules.py`), but not minimum-salary
+  exceptions, saved trade exceptions, hard caps or roster limits.
 - **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
 - **Missed games are a rough guess.** Everyone is expected to miss some games,
   more with age, but last season's games predict next season's only weakly. The

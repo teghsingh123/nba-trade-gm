@@ -1,4 +1,5 @@
-// Trade Finder: pick a player and get trades the other GM would say yes to.
+// Trade Finder: pick a player and get trades the other GM would say yes to
+// and the NBA's salary rules allow.
 //
 //  (o) Get a player   ( ) Trade away a player
 //  Team [Denver Nuggets v]  Player [Nikola Jokić v]
@@ -172,8 +173,8 @@ function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; on
         return (
             <p>
                 {goal === "get"
-                    ? "Their GM turns down everything you could offer. Try more players, or protect fewer."
-                    : "No team would take him for anything of theirs."}
+                    ? "No offer works: their GM turns it down, or the salaries don't match. Try more players, or protect fewer."
+                    : "No team has an offer that works, either because they don't want him or because the salaries don't match."}
             </p>
         )
     }

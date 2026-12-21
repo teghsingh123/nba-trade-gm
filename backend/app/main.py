@@ -34,6 +34,7 @@ from app.schemas import (
     TradeResult,  
 )
 from app.valuation.finder import get_player, shop_player
+from app.valuation.salary_rules import trade_problems
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
@@ -209,7 +210,7 @@ def list_free_agents(session: Session = Depends(get_session)):
 
 @app.post("/trade-finder", response_model=FinderResult)
 def trade_finder(request: FinderRequest, session: Session = Depends(get_session)):
-    """Trades the other team's GM would accept, fairest first.
+    """Trades the other team's GM would accept and the NBA would allow, fairest first.
 
     Ask for another team's player: which of your players would they take?
     Ask for your own player: what's the fairest offer from each team?
@@ -315,6 +316,11 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
 
     a_sends = pick_players(trade.team_a_sends, a_id, a_abbr)
     b_sends = pick_players(trade.team_b_sends, b_id, b_abbr)
+
+    # League rules come before either GM's opinion: an illegal trade is never judged.
+    problems = trade_problems(team_a, a_sends, team_b, b_sends)
+    if problems:
+        raise HTTPException(status_code=400, detail="The NBA wouldn't allow this trade. " + " ".join(problems))
 
     #helper function to turn one TeamVerdict into one TeamVerdictOut
     def to_out(verdict:TeamVerdict) -> TeamVerdictOut:

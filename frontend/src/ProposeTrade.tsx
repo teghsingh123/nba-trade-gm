@@ -90,6 +90,10 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             </table>
 
             <p>
+                <small>Teams can only take back about as much salary as they send, unless they have cap room.</small>
+            </p>
+
+            <p>
                 <button onClick={send} disabled={sending || (mySends.length === 0 && theirSends.length === 0)}>
                     {sending ? "Waiting for their GM..." : "Propose trade"}
                 </button>

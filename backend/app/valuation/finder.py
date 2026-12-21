@@ -17,13 +17,14 @@ from datetime import date
 from itertools import combinations
 
 from app.valuation.player import PlayerInputs
+from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
 from app.valuation.trade import ACCEPT_MARGIN
 
 
 @dataclass
 class TradeIdea:
-    """One trade the other team would accept."""
+    """One trade the other team would accept and the NBA would allow."""
 
     other_team: str  # abbreviation
     you_send: list[PlayerInputs]
@@ -64,7 +65,7 @@ def find_trades(
     get_options: list[tuple[PlayerInputs, ...]],
     today: date,
 ) -> list[TradeIdea]:
-    """Every pairing of the options the other team accepts, fairest first."""
+    """Every pairing the other team accepts and the salary rules allow, fairest first."""
     everyone = [p for group in (*send_options, *get_options) for p in group]
     unique = list({p.nba_player_id: p for p in everyone}.values())
     mine = values_to(me, unique, today)
@@ -75,6 +76,8 @@ def find_trades(
         for get in get_options:
             their_net = sum(theirs[p.nba_player_id] for p in send) - sum(theirs[p.nba_player_id] for p in get)
             if their_net < ACCEPT_MARGIN:  # the same rule judge_side() uses
+                continue
+            if trade_problems(me, list(send), other, list(get)):
                 continue
             your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
             ideas.append(TradeIdea(other.abbreviation, list(send), list(get), your_net, their_net))

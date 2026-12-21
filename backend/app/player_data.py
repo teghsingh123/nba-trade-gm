@@ -6,7 +6,7 @@ The valuation package never touches the database; this module is the bridge.
 from collections import defaultdict
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Contract, Injury, Player, PlayerSeasonStats, Team
@@ -73,7 +73,17 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
 
 def load_teams(session: Session) -> dict[int, TeamProfile]:
     """All 30 teams, keyed by nba_team_id."""
+    # SQL adds up each team's salaries for us: GROUP BY makes one row per team.
+    rows = session.execute(
+        select(Player.nba_team_id, func.sum(Contract.salary))
+        .join(Contract, Contract.nba_player_id == Player.nba_player_id)
+        .where(Contract.season == CURRENT_SEASON, Player.nba_team_id.is_not(None))
+        .group_by(Player.nba_team_id)
+    )
+    payrolls = {team_id: total for team_id, total in rows}
     return {
-        t.nba_team_id: TeamProfile(t.abbreviation, t.direction, t.cutting_salary, t.star_hunting)
+        t.nba_team_id: TeamProfile(
+            t.abbreviation, t.direction, t.cutting_salary, t.star_hunting, payroll=int(payrolls.get(t.nba_team_id, 0))
+        )
         for t in session.scalars(select(Team))
     }

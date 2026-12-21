@@ -14,6 +14,7 @@ from datetime import date
 
 from app.db import SessionLocal
 from app.player_data import load_players, load_teams
+from app.valuation.salary_rules import trade_problems
 from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict, judge_trade
 from scripts.name_matching import normalize_name
 
@@ -60,6 +61,8 @@ def main() -> None:
     team_b, b_sends = roster_pick(abbr_b, names_b)
 
     print(f"{team_a.abbreviation} ({team_a.direction.value}) <-> {team_b.abbreviation} ({team_b.direction.value})\n")
+    for problem in trade_problems(team_a, a_sends, team_b, b_sends):
+        print(f"NOT ALLOWED: {problem}\n")
     verdict_a, verdict_b = judge_trade(team_a, a_sends, team_b, b_sends, today)
     print_verdict(verdict_a)
     print()
