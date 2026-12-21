@@ -12,7 +12,15 @@ played are over, and a trade can't change them.
 
 from datetime import date
 
-from app.valuation.skill import CURRENT_SEASON
+from app.valuation.skill import CURRENT_SEASON, SEASON_WEIGHTS, SeasonLine
+
+# Even healthy players miss games. Measured on 2024-25 to 2026-27: the average
+# regular plays about 76% of games. Playing a lot last season helps a little
+# (+0.2 for each extra 1.0), and each year past 30 costs about 1%.
+AVERAGE_GAMES_SHARE = 0.76
+GAMES_SHARE_CARRYOVER = 0.2
+GAMES_LOST_PER_YEAR = 0.011
+GAMES_DECLINE_AGE = 30
 
 
 def season_dates(season: int) -> tuple[date, date]:
@@ -45,6 +53,32 @@ def fraction_available(expected_return: date | None, start: date, end: date) -> 
         return days_healthy / days_total
 
 
+
+
+def expected_games_share(lines: list[SeasonLine], season_games: dict[int, int], age: int, seasons: int) -> list[float]:
+    """The share of games he'll probably play in each season, current injury aside.
+
+    lines         his stats, one per season he played
+    season_games  how many games each season has had so far: {2025: 82, 2026: 29}
+    age           his age this season
+
+    Examples, first season only:
+        no stats, age 22                      -> 0.76
+        played 95% of his games, age 25       -> 0.80
+        played half of his games, age 38      -> 0.62
+    """
+    played = possible = 0.0
+    for line in lines:
+        weight = SEASON_WEIGHTS.get(CURRENT_SEASON - line.season, 0.0)
+        played += weight * line.games_played
+        possible += weight * season_games[line.season]
+    past_share = min(played / possible, 1.0) if possible else AVERAGE_GAMES_SHARE
+
+    share_now = AVERAGE_GAMES_SHARE + GAMES_SHARE_CARRYOVER * (past_share - AVERAGE_GAMES_SHARE)
+    return [
+        max(share_now - GAMES_LOST_PER_YEAR * max(age + i - GAMES_DECLINE_AGE, 0), 0.0)
+        for i in range(seasons)
+    ]
 
 
 def availability_by_season(expected_return: date | None, today: date, seasons: int) -> list[float]:

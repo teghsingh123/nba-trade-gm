@@ -13,6 +13,7 @@ skill, injuries and contract); teams differ in which seasons they care about:
   the team's plans. Every team counts it at SALARY_WEIGHT, and a
   cutting_salary team counts it extra.
 - A star_hunting team pays a bit extra for stars.
+- A star is still worth something after his contract ends (see keep_value).
 """
 
 from dataclasses import dataclass
@@ -21,18 +22,20 @@ from datetime import date
 from app.models import TeamDirection
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
-from app.valuation.value import on_court_value, season_fraction_left
+from app.valuation.value import CAP_GROWTH, on_court_value, season_fraction_left
 
 # How much each team direction cares about on-court value in each season.
 # Position 0 = this season (2026-27), 1 = next season, and so on.
 # 1.0 = "a normal amount". Starting guesses: change them if they feel wrong.
+# Contenders still care about later years: with weights falling to 0.5, Oklahoma
+# City gave up Chet Holmgren (24) for LeBron James (42).
 SEASON_WEIGHTS = {
     TeamDirection.TANKING:    [0.1, 0.4, 0.8, 1.0, 1.0, 1.0],
     TeamDirection.REBUILDING: [0.3, 0.6, 0.9, 1.0, 1.0, 1.0],
     TeamDirection.SELLING:    [0.5, 0.8, 1.0, 1.0, 0.9, 0.9],
     TeamDirection.RETOOLING:  [0.8, 1.0, 1.0, 0.9, 0.8, 0.8],
-    TeamDirection.BUYING:     [1.2, 1.0, 0.9, 0.8, 0.7, 0.7],
-    TeamDirection.CONTENDING: [1.5, 1.2, 0.9, 0.7, 0.6, 0.5],
+    TeamDirection.BUYING:     [1.2, 1.1, 1.0, 0.9, 0.8, 0.8],
+    TeamDirection.CONTENDING: [1.4, 1.2, 1.0, 0.9, 0.8, 0.8],
     TeamDirection.ALL_IN:     [2.0, 1.3, 0.8, 0.6, 0.5, 0.4],
 }
 
@@ -42,8 +45,14 @@ SEASON_WEIGHTS = {
 # when it fitted its weights to real trades: teams care much less about money.
 SALARY_WEIGHT = 0.7
 CUTTING_SALARY_COST = 1.4  # a cutting_salary team feels each dollar 1.4 times as much
-STAR_PIE = 0.15  # projected skill that counts as a star
+STAR_PIE = 0.17  # projected skill that counts as a star: about the top 40 players
 STAR_HUNTING_BONUS = 1.25  # a star_hunting team values a star's play 25% more
+
+# After a contract ends, the team can offer its own star more than anyone else can,
+# or trade him first. Role players get paid what they're worth, so keeping one
+# gains nothing. But no salary can go above the max, so a star is always a bargain.
+MAX_SALARY = 58_000_000  # about 35% of the 2026-27 cap; grows with the cap
+KEEP_CHANCE = 0.6  # how likely the team is to keep him, or get his value back in a trade
 
 
 @dataclass
@@ -70,6 +79,17 @@ def team_on_court_value(
     return value
 
 
+def keep_value(on_court: float, years_ahead: int) -> float:
+    """What a season AFTER a player's contract is worth, before the season weight.
+
+    Example, 3 years ahead, when the max salary is about $70M:
+        superstar worth $120M a season -> 0.6 * (120M - 70M) = +$30M
+        starter worth $15M a season    -> 0 (he'd be paid about $15M)
+    """
+    max_salary = MAX_SALARY * CAP_GROWTH**years_ahead
+    return KEEP_CHANCE * max(on_court - max_salary, 0.0)
+
+
 def value_to_team(
     skills: list[float],
     availability: list[float],
@@ -81,23 +101,31 @@ def value_to_team(
     """A player's total value to one team, in dollars (the formula at the top).
 
     skills and availability are lists starting at CURRENT_SEASON; salaries is
-    {season: salary}. Like surplus_by_season(), skip seasons with no contract.
+    {season: salary}. Seasons after the contract only count for stars (keep_value).
+    A player with no contract at all is worth 0.
 
     Example, today = Oct 1 (before the season, so fraction left = 1.0),
     one season: skill 0.20, fully available, $50M salary:
-        on-court value = $127.5M
-        contending team (weight 1.5):  1.5 * 127.5M - 0.7 * 50M = +$156M
-        tanking team    (weight 0.1):  0.1 * 127.5M - 0.7 * 50M = -$22M
+        on-court value = $120M
+        contending team (weight 1.4):  1.4 * 120M - 0.7 * 50M = +$133M
+        tanking team    (weight 0.1):  0.1 * 120M - 0.7 * 50M = -$23M
     """
+    if not salaries:
+        return 0.0
+    last_season = max(salaries)
     total = 0.0
 
     for i, (skill, available) in enumerate(zip(skills, availability)):
         season = CURRENT_SEASON + i
+        weight = SEASON_WEIGHTS[team.direction][i]
+        on_court = team_on_court_value(skill, available, team, minutes_share, i)
+
+        if season > last_season:
+            total = total + weight * keep_value(on_court, i)
+            continue
         if season not in salaries:
             continue
 
-        weight = SEASON_WEIGHTS[team.direction][i]
-        on_court = team_on_court_value(skill, available, team, minutes_share, i)
         cost = salaries[season] * team.cost_weight
         fraction_left = season_fraction_left(season, today)
 
@@ -111,7 +139,7 @@ BUYERS = [
     TeamProfile("NOW", TeamDirection.BUYING),
     TeamProfile("FUT", TeamDirection.REBUILDING),
 ]
-RESALE_SHARE = 0.5  # the share of the market price a GM can count on getting (cap-lab uses half too)
+RESALE_SHARE = 0.7  # the share of the market price a GM can count on getting
 
 
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:

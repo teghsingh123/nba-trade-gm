@@ -72,7 +72,7 @@ def make_player(salaries: list[int]) -> PlayerInputs:
         name="Test Player",
         nba_team_id=1,
         age=30,
-        skills=[0.16, 0.12, 0.08, 0.05, 0.05, 0.05],
+        skills=[0.18, 0.12, 0.08, 0.05, 0.05, 0.05],
         availability=[0.77, 1.0, 1.0, 1.0, 1.0, 1.0],
         salaries={CURRENT_SEASON + i: s for i, s in enumerate(salaries)},
     )

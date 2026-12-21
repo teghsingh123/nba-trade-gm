@@ -15,7 +15,7 @@ from app.valuation.value import (
 M = 1_000_000  # one million dollars, to keep the numbers readable
 
 def test_player_below_replacement_has_no_on_court_value():
-    assert on_court_value(skill=0.05, available=1.0) == 0.0
+    assert on_court_value(skill=0.04, available=1.0) == 0.0
 
 
 def test_replacement_level_player_has_no_on_court_value():
@@ -24,6 +24,12 @@ def test_replacement_level_player_has_no_on_court_value():
 
 def test_better_player_is_worth_more():
     assert on_court_value(skill=0.15, available=1.0) > on_court_value(skill=0.12, available=1.0)
+
+
+@pytest.mark.parametrize("skill, minutes_share, salary", [(0.12, 0.72, 16), (0.14, 0.8, 24)])
+def test_ordinary_starters_are_worth_about_what_teams_pay_them(skill, minutes_share, salary):
+    # The average real 2026-27 salary of veterans at these skill levels, in $M.
+    assert on_court_value(skill, 0.76, minutes_share) == pytest.approx(salary * M, rel=0.3)
 
 
 def test_star_premium_value_grows_faster_than_skill():

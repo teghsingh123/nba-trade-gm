@@ -22,7 +22,9 @@ from datetime import date
 from app.valuation.availability import season_dates
 from app.valuation.skill import CURRENT_SEASON
 
-REPLACEMENT_PIE = 0.07  # a minimum-salary end-of-bench player
+# A minimum-salary end-of-bench player. At 0.07 an ordinary starter came out worth
+# about half his salary, so Utah would dump Lauri Markkanen for nothing.
+REPLACEMENT_PIE = 0.05
 
 # Star premium: value grows faster than skill at the top, because stars are
 # rare and max contracts are capped (no team can buy another Jokic).
@@ -30,11 +32,12 @@ REPLACEMENT_PIE = 0.07  # a minimum-salary end-of-bench player
 STAR_POWER = 1.75
 
 # Dollars per season for (PIE above replacement) ** STAR_POWER.
-# Scaled so the league's total value equals its total 2026-27 payroll.
-# With these numbers, a season from a solid starter (0.12, 31 minutes) is worth
-# ~$22M, Curry ~$99M and Jokic or Gilgeous-Alexander ~$187M.
-# Starting guesses, like the age curve: test them against real trades later.
-DOLLARS_PER_PIE = 4_530_000_000
+# Set so that ordinary starters (skill 0.11 to 0.15) are worth about what teams
+# really pay veterans that good, once their usual missed games are counted.
+# Stars come out far above their salary, because the max contract caps their pay.
+# With these numbers, a full season from a solid starter (0.12, 31 minutes) is
+# worth ~$28M, Curry ~$155M, Jokic ~$273M and Wembanyama ~$365M.
+DOLLARS_PER_PIE = 3_315_000_000
 
 # The salary cap goes up about 6.7% a year ($165M now, $176M projected for
 # 2027-28), so the same play is worth more dollars each year. Contracts already
@@ -58,7 +61,7 @@ def season_surplus(
     """A player's surplus value for one season, in dollars.
 
     skill          projected PIE for that season (from project_skill)
-    available      fraction of the season he's healthy (from availability_by_season)
+    available      share of the season's games he'll play (injury and usual missed games)
     salary         his salary that season, in dollars
     fraction_left  how much of the season is left (from season_fraction_left)
     minutes_share  his role, 1.0 = a starter's minutes (from skill.minutes_share)
@@ -66,11 +69,11 @@ def season_surplus(
 
     Examples:
         skill 0.20, fully available, $50M salary, whole season left
-            -> (0.13 ** 1.75 * 4530M) * 1.0 - 50M = 127.5M - 50M = +77.5M
-        skill 0.05 (below replacement), $10M salary, whole season left
+            -> (0.15 ** 1.75 * 3315M) * 1.0 - 50M = 120M - 50M = +70M
+        skill 0.04 (below replacement), $10M salary, whole season left
             -> 0 - 10M = -10M   (below replacement counts as 0, not negative)
         same first player, but half the season left
-            -> +38.7M
+            -> +35M
     """
     return (on_court_value(skill, available, minutes_share, years_ahead) - salary) * fraction_left
 

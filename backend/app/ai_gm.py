@@ -28,7 +28,7 @@ from anthropic import beta_tool
 
 from app.config import settings
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, player_value
+from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
 from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 
@@ -114,6 +114,10 @@ def _ask_claude(
         """Look up one player in this trade: age, contract, injury outlook and
         projected skill by season, and his total value to your team.
 
+        "available" is the percent of games he's expected to play. Around 76 is
+        normal for a healthy player and it falls with age, so only a number
+        well below that means he's hurt.
+
         Args:
             nba_player_id: The player's id, from the trade verdict.
         """
@@ -179,7 +183,7 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
     for i in range(len(player.skills)):
         season = CURRENT_SEASON + i
         skill = round(player.skills[i], 3)
-        level = "star" if skill >= 0.15 else "starter" if skill >= 0.10 else "rotation" if skill >= 0.07 else "bench"
+        level = "star" if skill >= STAR_PIE else "starter" if skill >= 0.10 else "rotation" if skill >= 0.07 else "bench"
         available = round(player.availability[i] * 100)
         salary = player.salaries.get(season)
 

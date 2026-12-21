@@ -10,7 +10,7 @@ import pytest
 
 from app.models import TeamDirection
 from app.valuation.aging import project_skill
-from app.valuation.availability import availability_by_season
+from app.valuation.availability import availability_by_season, expected_games_share
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
@@ -23,13 +23,15 @@ SEASONS = 6
 
 def make_player(name: str, skill: float, age: int, salaries: list[float], back_on: date | None = None) -> PlayerInputs:
     """A made-up player: skill now, age, salary for each season from this one on, optional injury return date."""
+    healthy = availability_by_season(back_on, TODAY, SEASONS)
+    games_share = expected_games_share([], {}, age, SEASONS)  # misses as many games as most players his age
     return PlayerInputs(
         nba_player_id=hash(name),
         name=name,
         nba_team_id=None,
         age=age,
         skills=project_skill(skill, age, SEASONS),
-        availability=availability_by_season(back_on, TODAY, SEASONS),
+        availability=[h * g for h, g in zip(healthy, games_share)],
         salaries={CURRENT_SEASON + i: int(s) for i, s in enumerate(salaries)},
     )
 
@@ -94,9 +96,10 @@ def test_injured_star_is_worth_less_this_season_to_a_win_now_team():
 def test_rebuilding_team_takes_a_young_near_all_star_for_free():
     # Chet Holmgren's real numbers: 24, near-All-Star, a rising max extension, out until Jan 2.
     young_star = make_player(
-        "Young Big", skill=0.142, age=24,
+        "Young Big", skill=0.183, age=24,
         salaries=[41.5 * M, 44.8 * M, 48.1 * M, 51.5 * M, 54.8 * M], back_on=date(2027, 1, 2),
     )
+    young_star.minutes_share = 0.78
     rebuilding, _ = judge_trade(team(TeamDirection.REBUILDING), [], team(TeamDirection.CONTENDING), [young_star], TODAY)
     assert rebuilding.accepts
 
@@ -104,9 +107,9 @@ def test_rebuilding_team_takes_a_young_near_all_star_for_free():
 def test_two_role_players_do_not_add_up_to_a_superstar():
     # The trade that exposed the old model: Josh Giddey + Tre Jones for Shai
     # Gilgeous-Alexander. Real skill, age, minutes and contracts as of Dec 2026.
-    sga = make_player("Superstar", skill=0.238, age=28, salaries=[40.8 * M, 61.0 * M, 65.9 * M, 70.8 * M, 75.6 * M])
-    giddey = make_player("Starter", skill=0.133, age=24, salaries=[25 * M] * 3)
-    jones = make_player("Backup", skill=0.130, age=27, salaries=[8 * M] * 2)
+    sga = make_player("Superstar", skill=0.308, age=28, salaries=[40.8 * M, 61.0 * M, 65.9 * M, 70.8 * M, 75.6 * M])
+    giddey = make_player("Starter", skill=0.132, age=24, salaries=[25 * M] * 3)
+    jones = make_player("Backup", skill=0.138, age=27, salaries=[8 * M] * 2)
     sga.minutes_share, giddey.minutes_share, jones.minutes_share = 0.93, 0.84, 0.66
 
     okc, _ = judge_trade(team(TeamDirection.CONTENDING), [sga], team(TeamDirection.SELLING), [giddey, jones], TODAY)
@@ -114,9 +117,37 @@ def test_two_role_players_do_not_add_up_to_a_superstar():
     assert okc.net < -100 * M  # not even close
 
 
+def test_young_star_is_not_traded_for_a_38_year_old_star():
+    # Anthony Edwards + Ayo Dosunmu for Stephen Curry. Real numbers as of Dec 2026.
+    # Curry rates higher today, but he's 38, misses games and has little time left.
+    edwards = make_player("Young Star", skill=0.218, age=25, salaries=[48.9 * M, 52.4 * M, 55.8 * M])
+    dosunmu = make_player("Role Player", skill=0.113, age=27, salaries=[19 * M, 21 * M, 22 * M, 24 * M, 25 * M])
+    curry = make_player("Old Superstar", skill=0.243, age=38, salaries=[62.6 * M, 56 * M, 60 * M])
+    edwards.minutes_share, dosunmu.minutes_share, curry.minutes_share = 0.95, 0.82, 0.83
+    contending = team(TeamDirection.CONTENDING)
+
+    with_dosunmu, _ = judge_trade(contending, [edwards, dosunmu], contending, [curry], TODAY)
+    alone, _ = judge_trade(contending, [edwards], contending, [curry], TODAY)
+    assert with_dosunmu.net < -50 * M
+    assert alone.net < -50 * M
+
+
+def test_good_starter_is_not_dumped_for_a_fading_veteran():
+    # Draymond Green for Lauri Markkanen + Jusuf Nurkic. Real numbers as of Dec 2026.
+    # Utah is tanking, but Markkanen still has a price other teams would pay.
+    markkanen = make_player("Good Starter", skill=0.155, age=29, salaries=[46.1 * M, 49.8 * M, 53.5 * M])
+    nurkic = make_player("Backup Big", skill=0.124, age=32, salaries=[10.6 * M, 11.4 * M])
+    draymond = make_player("Fading Vet", skill=0.076, age=36, salaries=[27.7 * M])
+    markkanen.minutes_share, nurkic.minutes_share, draymond.minutes_share = 0.87, 0.65, 0.76
+
+    utah, _ = judge_trade(team(TeamDirection.TANKING), [markkanen, nurkic], team(TeamDirection.ALL_IN), [draymond], TODAY)
+    assert not utah.accepts
+    assert utah.net < -10 * M
+
+
 def test_nobody_gives_away_a_star_on_a_max_contract():
     # Devin Booker's numbers: a fairly paid star used to have NEGATIVE value.
-    star = make_player("Max Star", skill=0.168, age=30, salaries=[57.1 * M, 61.0 * M, 64.1 * M, 69.2 * M])
+    star = make_player("Max Star", skill=0.182, age=30, salaries=[57.1 * M, 61.0 * M, 64.1 * M, 69.2 * M])
     owner, _ = judge_trade(team(TeamDirection.RETOOLING), [star], team(TeamDirection.CONTENDING), [], TODAY)
     assert not owner.accepts
 

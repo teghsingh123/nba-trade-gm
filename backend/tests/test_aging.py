@@ -14,6 +14,11 @@ def test_old_player_declines():
     skills = project_skill(0.25, 30, 4)
     assert skills[3] < skills[0]
 
+def test_decline_speeds_up_in_the_late_30s():
+    at_33 = project_skill(0.25, 33, 2)
+    at_38 = project_skill(0.25, 38, 2)
+    assert at_38[0] - at_38[1] > 2 * (at_33[0] - at_33[1])
+
 def test_bad_player_never_goes_below_floor():
     skills = project_skill(0.02, 34, 3)
     assert skills[2] >= FLOOR_SKILL

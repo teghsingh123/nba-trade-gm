@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from app.models import TeamDirection
-from app.valuation.team_lens import TeamProfile, value_to_team
+from app.valuation.team_lens import TeamProfile, keep_value, value_to_team
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -62,3 +62,20 @@ def test_star_hunting_does_not_change_a_non_star():
 def test_player_with_no_contract_is_worth_nothing():
     free_agent = dict(skills=[0.20, 0.20], availability=[1.0, 1.0], salaries={})
     assert value_for(free_agent, TeamProfile("X", TeamDirection.ALL_IN)) == 0.0
+
+
+def test_seasons_after_the_contract_count_for_a_star_only():
+    # The same two contract seasons, with and without later seasons to look forward to.
+    team = TeamProfile("X", TeamDirection.CONTENDING)
+    salaries = {2026: 40 * M, 2027: 40 * M}
+
+    def value(skill: float, seasons: int) -> float:
+        return value_to_team([skill] * seasons, [1.0] * seasons, salaries, PRESEASON, team)
+
+    assert value(0.22, 4) > value(0.22, 2)
+    assert value(0.12, 4) == pytest.approx(value(0.12, 2))
+
+
+def test_keep_value_is_never_negative():
+    assert keep_value(0.0, 3) == 0.0
+    assert keep_value(200 * M, 3) > 0

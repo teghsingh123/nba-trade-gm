@@ -28,6 +28,14 @@ AGE_CHANGE = {
     32: -0.008,
     33: -0.010,
     34: -0.012,
+    # From 35 on this is judgment, not measurement: our data has only 17 such
+    # players, and the ones who declined fastest left the league and aren't in it.
+    35: -0.015,
+    36: -0.019,
+    37: -0.023,
+    38: -0.027,
+    39: -0.031,
+    40: -0.035,
 }
 
 FLOOR_SKILL = 0.0  # nobody projects below this (PIE near 0 = out of the league)

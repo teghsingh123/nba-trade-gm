@@ -132,6 +132,11 @@ class PlayerSeasonStats(Base):
     pie: Mapped[float]  # Player Impact Estimate: share of game production, ~0.10 is average
     usage: Mapped[float]  # share of his team's plays he finishes while on the court, 0.20 is average
     true_shooting: Mapped[float]  # points per shot, counting threes and free throws, ~0.57 is average
+    # Defense and on/off. NULL = not measured. See scripts/load_stats.py for how they're worked out.
+    deflections: Mapped[float | None]  # passes he gets a hand on, per 36 minutes
+    shot_defense: Mapped[float | None]  # points per 36 minutes he saves by making shooters miss
+    on_off_defense: Mapped[float | None]  # points per 100 his team's defense is better with him on
+    on_off_offense: Mapped[float | None]  # same for its offense
 
     __table_args__ = (
         CheckConstraint("games_played >= 0", name="games_non_negative"),

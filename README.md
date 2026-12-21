@@ -50,19 +50,16 @@ uv run python -m scripts.check_db
 
 Things the first version gets wrong, to fix later:
 
-- **Skill is a rough blend.** PIE plus a scoring bonus (usage and true shooting)
-  ranks stars sensibly, but defense barely counts, so defense-first players
-  (Cason Wallace, OG Anunoby) come out too low.
-- **No team control after rookie contracts.** A player counts as gone once his
-  contract ends, but teams keep young players through restricted free agency.
-  So rebuilding teams undervalue young players on rookie deals.
+- **Defense is only partly measured.** The rating uses deflections, shot defense
+  and on/off numbers, picked by how well they predicted the next season. On/off
+  also depends on teammates, and players traded mid-season don't get one.
+- **After a contract ends, only stars keep value.** A team is assumed to have a
+  60% chance of keeping its own star. Restricted free agency (which lets teams
+  keep players coming off rookie deals) isn't modeled.
 - **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
-- **Healthy players are assumed to play every game.** Availability only counts
-  days on the injury report, so Jimmy Butler (38 of 82 games in 2025-26) and
-  Stephen Curry (43) look like 82-game players once healthy, which flatters
-  older, injury-prone stars. Scale availability by each player's recent
-  games-played rate (`games_played` is already in `player_season_stats`).
-  The expected return date is also only an estimate from the injury report.
-- **The age curve stops at 34**, so a 40-year-old declines like a 34-year-old.
+- **Missed games are a rough guess.** Everyone is expected to miss some games,
+  more with age, but last season's games predict next season's only weakly. The
+  return date for a current injury is also just an estimate.
+- **Decline after 35 is judgment.** Too few players last that long to measure it.
 - **The numbers are starting guesses** (age curve, star premium, team
   weights). Test them against real past trades.
