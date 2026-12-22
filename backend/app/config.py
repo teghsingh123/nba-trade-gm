@@ -8,7 +8,7 @@ the app fails at startup with a clear error instead of halfway through a request
 import secrets
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
 
     database_url: str
+
+    @field_validator("database_url")
+    @classmethod
+    def use_psycopg(cls, url: str) -> str:
+        """Hosts like Neon give out postgresql://..., but SQLAlchemy needs to be told
+        which driver to use: postgresql+psycopg://..."""
+        return url.strip().replace("postgresql://", "postgresql+psycopg://", 1)
 
     # The AI GM (see app/ai_gm.py). Credentials: on your own machine, sign in
     # once with `ant auth login` and no key is needed; on a server, set

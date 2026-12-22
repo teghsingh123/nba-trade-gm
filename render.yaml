@@ -1,0 +1,28 @@
+# How Render runs the backend. Render reads this file from GitHub.
+services:
+  - type: web
+    name: nba-trade-gm-api
+    runtime: python
+    plan: free
+    region: oregon # same area as the Neon database
+    rootDir: backend
+    autoDeployTrigger: checksPass # only deploy when the GitHub tests pass
+
+    # Install the packages (compiled, so it wakes up faster), then bring the database tables up to date.
+    buildCommand: uv sync --frozen --no-dev --compile-bytecode && uv run --no-sync alembic upgrade head
+    startCommand: uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: FRONTEND_ORIGINS
+        value: '["https://teghsingh123.github.io"]'
+      # Private: Render asks for these, so they never go in this file.
+      - key: DATABASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Render makes up a random one.
+      - key: VISITOR_SECRET
+        generateValue: true
