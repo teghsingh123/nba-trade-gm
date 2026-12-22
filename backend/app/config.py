@@ -5,8 +5,10 @@ pydantic-settings matches each field to an env var with the same name
 the app fails at startup with a clear error instead of halfway through a request.
 """
 
+import secrets
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +26,17 @@ class Settings(BaseSettings):
     ai_gm_enabled: bool = True
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-haiku-5-5"
-    ai_daily_limit: int = 50
+    ai_daily_limit: int = 50  # for the whole site
+    ai_visitor_limit: int = 10  # for each visitor; people on the same wifi can share one
+
+    # Scrambles visitors' IP addresses (see app/ai_limit.py). Left out, it's random and
+    # changes on every restart, which also restarts the visitor counts. Set it on a server.
+    visitor_secret: str = Field(default_factory=secrets.token_hex)
+
+    # A host like Render passes requests on, so they all seem to come from the host. It
+    # puts the visitor's IP in a header instead: name that header here. Leave it out
+    # otherwise, because anyone could send a made-up one.
+    client_ip_header: str | None = None
 
     # Web pages allowed to call this API from a browser (CORS). The default is
     # the Vite dev server; add the real site's address when you deploy.

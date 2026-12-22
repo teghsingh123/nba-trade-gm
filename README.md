@@ -67,7 +67,7 @@ npm run dev
 ```
 
 For the AI GM's own words, put an `ANTHROPIC_API_KEY` in `.env`. Each proposed trade
-then makes a small paid call to Claude.
+then makes a small paid call to Claude, up to 10 a day for each visitor and 50 for the site.
 
 ## Tests
 
@@ -98,7 +98,7 @@ isn't running.
 ## Next
 
 - [ ] Run the tests on every push (GitHub Actions)
-- [ ] Limit AI GM calls per visitor, then deploy
+- [ ] Deploy
 - [ ] Backtest the value model against real past trades
 
 ## Known limits of the value model

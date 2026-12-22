@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from datetime import date
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -44,7 +44,7 @@ from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
 from app.ai_gm import gm_reply
-from app.ai_limit import use_ai_call
+from app.ai_limit import use_ai_call, use_visitor_call, visitor_id
 
 
 MAX_IDEAS = 25  # the Trade Finder can find hundreds; send only the fairest
@@ -306,8 +306,30 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
     )
 
 
+def visitor_ip(request: Request) -> str:
+    """The visitor's IP address (see client_ip_header in app/config.py)."""
+    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+        return ip
+    return request.client.host if request.client else "unknown"
+
+
+def may_use_ai(session: Session, request: Request, today: date) -> bool:
+    """Is there an AI call left for this visitor, and for the site? Counts one if so.
+
+    The visitor goes first, so someone over their own limit can't use up the site's.
+    """
+    if not settings.ai_gm_enabled:
+        return False
+    visitor = visitor_id(visitor_ip(request), today, settings.visitor_secret)
+    return use_visitor_call(session, today, visitor, settings.ai_visitor_limit) and use_ai_call(
+        session, today, settings.ai_daily_limit
+    )
+
+
 @app.post("/trades", response_model=TradeResult)
-def create_trade_request(trade: TradeRequest, session: Session = Depends(get_session)) -> TradeResult:
+def create_trade_request(
+    trade: TradeRequest, request: Request, session: Session = Depends(get_session)
+) -> TradeResult:
     today = date.today()
     
     players = load_players(session, today)
@@ -412,7 +434,7 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
         offer = Offer(a_sends, b_sends, a_picks, b_picks)
         counter = find_counter(team_a, roster_a, team_b, offer, league_picks, free_picks_a, today)
 
-    ai_allowed = settings.ai_gm_enabled and use_ai_call(session, today, settings.ai_daily_limit)
+    ai_allowed = may_use_ai(session, request, today)
     reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter, ai_allowed)
 
     return TradeResult(

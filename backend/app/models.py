@@ -188,3 +188,14 @@ class AIUsage(Base):
 
     day: Mapped[date] = mapped_column(primary_key=True)
     calls: Mapped[int]
+
+
+class VisitorUsage(Base):
+    """How many AI GM calls each visitor made each day."""
+
+    __tablename__ = "visitor_usage"
+
+    # Two primary keys: one row per day AND visitor.
+    day: Mapped[date] = mapped_column(primary_key=True)
+    visitor: Mapped[str] = mapped_column(primary_key=True)  # a scrambled IP address, never the real one
+    calls: Mapped[int]
