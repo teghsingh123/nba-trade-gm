@@ -119,7 +119,9 @@ def _ask_claude(
 
         "available" is the percent of games he's expected to play. Around 76 is
         normal for a healthy player and it falls with age, so only a number
-        well below that means he's hurt.
+        well below that means he's hurt. "injury" is null if he's healthy. Its severity
+        is minor (no lasting effect), moderate or major (misses extra games after he
+        returns) or severe (also plays worse for good).
 
         Args:
             nba_player_id: The player's id, from the trade verdict.
@@ -206,6 +208,11 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "name": player.name,
         "age": player.age,
         "contract_years_left": len(player.salaries),
+        "injury": {
+            "type": player.injury.injury_type,
+            "severity": player.injury.severity.value,
+            "expected_return": player.injury.expected_return.isoformat() if player.injury.expected_return else "unknown",
+        } if player.injury else None,
         "minutes_per_game": round(player.minutes_share * STARTER_MINUTES),
         "value_to_your_team": value,
         "seasons": seasons,

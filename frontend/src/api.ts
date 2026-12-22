@@ -18,6 +18,7 @@ export type Team = {
 
 export type Injury = {
   injury_type: string
+  severity: "minor" | "moderate" | "major" | "severe"
   status: string
   expected_return_date: string | null // a date as text, "2027-01-15"
 }

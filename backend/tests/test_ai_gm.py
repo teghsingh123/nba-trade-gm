@@ -14,6 +14,7 @@ import app.ai_gm as ai_gm
 from app.ai_gm import fallback_explanation, gm_reply, player_profile
 from app.config import settings
 from app.models import TeamDirection
+from app.valuation.injury_severity import CurrentInjury
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile
@@ -89,6 +90,17 @@ def test_profile_is_readable():
     assert [s["level"] for s in first] == ["star", "starter", "rotation", "bench"]
     assert first[0]["available"] == 77  # a percent, not 0.77
     assert isinstance(player_profile(make_player([30 * M]), TEAM, TODAY)["value_to_your_team"], int)
+
+
+def test_profile_tells_the_gm_how_serious_an_injury_is():
+    player = make_player([30 * M])
+    assert player_profile(player, TEAM, TODAY)["injury"] is None
+    player.injury = CurrentInjury("Torn ACL", None)
+    assert player_profile(player, TEAM, TODAY)["injury"] == {
+        "type": "Torn ACL",
+        "severity": "major",
+        "expected_return": "unknown",
+    }
 
 
 def test_profile_with_no_contract():

@@ -35,6 +35,7 @@ from app.schemas import (
     TradeResult,  
 )
 from app.valuation.finder import get_player, pick_packages, shop_player
+from app.valuation.injury_severity import severity_of
 from app.valuation.picks import PickInputs, stepien_problem
 from app.valuation.salary_rules import trade_problems
 from app.valuation.skill import CURRENT_SEASON
@@ -102,6 +103,7 @@ def to_roster_player(p: Player, inputs: PlayerInputs, injury: Injury | None) -> 
         contract_years_left=len(inputs.salaries),
         injury=InjuryOut(
             injury_type=injury.injury_type,
+            severity=severity_of(injury.injury_type).value,
             status=injury.status.value,
             expected_return_date=injury.expected_return_date,
         ) if injury else None,

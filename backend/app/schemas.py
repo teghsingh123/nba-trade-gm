@@ -23,6 +23,7 @@ class TeamOut(BaseModel):
 
 class InjuryOut(BaseModel):
     injury_type: str
+    severity: str  # minor, moderate, major or severe (see valuation/injury_severity.py)
     status: str
     expected_return_date: date | None
 

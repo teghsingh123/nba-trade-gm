@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from app.valuation.injury_severity import CurrentInjury
+
 
 @dataclass
 class PlayerInputs:
@@ -15,3 +17,4 @@ class PlayerInputs:
     availability: list[float]  # share of games he'll play, one per season from CURRENT_SEASON
     salaries: dict[int, int]  # {season: salary}; empty = no contract
     minutes_share: float = 1.0  # his role: 1.0 = a starter's 34 minutes a night, 0.5 = half that
+    injury: CurrentInjury | None = None  # already counted in skills and availability

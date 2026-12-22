@@ -71,7 +71,10 @@ Things the first version gets wrong, to fix later:
 - **Salary rules are simplified.** Trades must pass the cap, matching and apron
   rules (`backend/app/valuation/salary_rules.py`), but not minimum-salary
   exceptions, saved trade exceptions, hard caps or roster limits.
-- **Injury type is ignored.** A torn Achilles at 30 returns at full skill.
+- **Injury after-effects are judgment**, guided by studies of NBA players
+  (`backend/app/valuation/injury_severity.py`). Only current injuries count: a player
+  already back from a torn Achilles is judged by his stats. Severity is read from the
+  description in `data/injuries.csv`, so a vague "Knee" counts as minor.
 - **Missed games are a rough guess.** Everyone is expected to miss some games,
   more with age, but last season's games predict next season's only weakly. The
   return date for a current injury is also just an estimate.

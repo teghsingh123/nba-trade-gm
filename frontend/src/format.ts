@@ -1,4 +1,6 @@
-// Small helpers for showing numbers as text, shared by several screens.
+// Small helpers for showing values as text, shared by several screens.
+
+import type { Injury } from "./api"
 
 /** 62_587_158 -> "$62.6M". null (no contract) -> "-". */
 export function formatSalary(salary: number | null): string {
@@ -13,4 +15,9 @@ export function formatSalary(salary: number | null): string {
 export function formatValue(value: number): string {
     const sign = value < 0 ? "-" : "+"
     return sign + formatSalary(Math.abs(value))
+}
+
+/** "Torn ACL (major)". A minor injury shows just its name, because it leaves no after-effects. */
+export function formatInjury(injury: Injury): string {
+    return injury.severity === "minor" ? injury.injury_type : `${injury.injury_type} (${injury.severity})`
 }

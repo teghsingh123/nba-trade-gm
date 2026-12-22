@@ -9,7 +9,7 @@
 
 import { useState, type FormEvent } from "react"
 import { searchPlayers, type FoundPlayer, type PlayerFilters, type Team } from "./api"
-import { formatSalary } from "./format"
+import { formatInjury, formatSalary } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 
 type Props = { myTeam: Team; onTrade: (start: TradeStart) => void }
@@ -128,7 +128,7 @@ function Results({ players, myTeam, onTrade }: { players: FoundPlayer[] } & Prop
                             <td>{p.age}</td>
                             <td>{formatSalary(p.salary_this_season)}</td>
                             <td>{p.contract_years_left}</td>
-                            <td className="bad">{p.injury?.injury_type}</td>
+                            <td className="bad">{p.injury && formatInjury(p.injury)}</td>
                             <td>
                                 {p.team === myTeam.abbreviation ? (
                                     "Your player"

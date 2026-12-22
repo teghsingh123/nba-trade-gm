@@ -14,7 +14,7 @@
 
 import { useState } from "react"
 import { ApiError, proposeTrade, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
-import { formatSalary, formatValue } from "./format"
+import { formatInjury, formatSalary, formatValue } from "./format"
 import { usePicks } from "./usePicks"
 import { useRoster } from "./useRoster"
 
@@ -158,7 +158,7 @@ function PlayerList({ team, picked, onChange }: ListProps) {
                             </td>
                             <td>{p.position}</td>
                             <td>{formatSalary(p.salary_this_season)}</td>
-                            <td className="bad">{p.injury?.injury_type}</td>
+                            <td className="bad">{p.injury && formatInjury(p.injury)}</td>
                         </tr>
                     ))}
                 </tbody>

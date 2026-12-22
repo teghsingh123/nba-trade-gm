@@ -10,9 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
-from app.valuation.aging import age_in_season, project_skill
+from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
 from app.valuation.contract_signal import skill_with_contract
+from app.valuation.injury_severity import CurrentInjury, after_effects
 from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, minutes_share, skill_rating
@@ -51,26 +52,34 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     salaries = defaultdict(dict)
     for c in session.scalars(select(Contract)):
         salaries[c.nba_player_id][c.season] = c.salary
-    injury_return = {
-        i.nba_player_id: i.expected_return_date
+    injuries = {
+        i.nba_player_id: CurrentInjury(i.injury_type, i.expected_return_date)
         for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
     }
 
     result = {}
     for p in session.scalars(select(Player)):
         age = age_in_season(p.birth_date, CURRENT_SEASON) if p.birth_date else DEFAULT_AGE
-        healthy = availability_by_season(injury_return.get(p.nba_player_id), today, SEASONS)
+        injury = injuries.get(p.nba_player_id)
+        healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
         skill = skill_with_contract(skill_rating(lines[p.nba_player_id]), salaries[p.nba_player_id])
+        skills = project_skill(skill, age, SEASONS)
+        availability = [h * g for h, g in zip(healthy, games_share)]
+        if injury:
+            effects = after_effects(injury, today, SEASONS)
+            availability = [a * games for a, (games, _) in zip(availability, effects)]
+            skills = [max(s - lost, FLOOR_SKILL) for s, (_, lost) in zip(skills, effects)]
         result[p.nba_player_id] = PlayerInputs(
             nba_player_id=p.nba_player_id,
             name=p.name,
             nba_team_id=p.nba_team_id,
             age=age,
-            skills=project_skill(skill, age, SEASONS),
-            availability=[h * g for h, g in zip(healthy, games_share)],
+            skills=skills,
+            availability=availability,
             salaries=salaries[p.nba_player_id],
             minutes_share=minutes_share(lines[p.nba_player_id]),
+            injury=injury,
         )
     return result
 

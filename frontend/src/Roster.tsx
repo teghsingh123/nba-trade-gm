@@ -12,7 +12,7 @@
 
 import { useState } from "react"
 import { type RosterPlayer } from "./api"
-import { formatSalary } from "./format"
+import { formatInjury, formatSalary } from "./format"
 import { useRoster } from "./useRoster"
 
 // Player photos come from the NBA's own website, by player id.
@@ -61,7 +61,7 @@ export default function Roster({ team }: { team: string }) {
                             <td>{p.age}</td>
                             <td>{formatSalary(p.salary_this_season)}</td>
                             <td>{p.contract_years_left}</td>
-                            <td>{p.injury?.injury_type}</td>
+                            <td>{p.injury && formatInjury(p.injury)}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -106,7 +106,7 @@ function PlayerCard({ player }: { player: RosterPlayer }) {
                         </p>
                         <p className={injury ? "bad" : "good"}>
                             {injury
-                                ? `${injury.status}: ${injury.injury_type}${
+                                ? `${injury.status}: ${formatInjury(injury)}${
                                       injury.expected_return_date ? `, back ${formatDate(injury.expected_return_date)}` : ""
                                   }`
                                 : "Healthy"}

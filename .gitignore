@@ -20,3 +20,6 @@ data/raw/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Project video (recordings and scripts)
+/videos/
