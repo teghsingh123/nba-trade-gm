@@ -12,11 +12,20 @@ predicts who coaches trust with minutes better than our stats do (correlation
 So when the contract says a player is better than his stats do, his skill moves
 part of the way up. How far depends on the seasons left: a long deal was signed
 recently, while a deal about to end was signed years ago, when he was younger.
-It never moves down: cheap deals are usually rookie deals or old bargains, not a
-sign that the player is bad.
+A cheap deal usually says nothing: it's a rookie deal, or an old bargain, or a max
+contract that can't go higher. The exception is a veteran who is cheap AND plays
+less than a full-time starter's minutes, even if he starts. Every team could have
+paid him more, and his coach could play him more. Ty Jerome's stats look like a
+star's, but he makes $9M a year, so no GM would trade a star's price for him.
+
+Checked on 122 veterans under 30 minutes a game: teams paid the best-rated ones far
+less than their stats suggest (rated about 0.15, paid like 0.09 to 0.11), and counting
+that predicted their next season's minutes better. The effect was clear for bench
+players and weaker for starters. It did NOT predict how the team played with them on
+the court. So this is about what GMs will pay, not proof that they're worse players.
 """
 
-from app.valuation.skill import CURRENT_SEASON
+from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 from app.valuation.value import CAP_GROWTH, DOLLARS_PER_PIE, REPLACEMENT_PIE, STAR_POWER
 
 TRUST_PER_EXTRA_SEASON = 0.25  # 1 season left: 0, 2: 0.25, 3: 0.5, 4 or more: 0.75
@@ -24,6 +33,13 @@ MAX_TRUST = 0.75
 # Teams sign a player expecting a starter's minutes and the usual missed games.
 # If he plays less than that, his minutes_share still lowers his value.
 EXPECTED_PLAYING_TIME = 0.9 * 0.76
+
+# For cheap veterans with limited minutes: how far to move down toward what they're paid.
+LOW_PAY_TRUST = 0.5
+LIMITED_MPG = 18  # full effect at or below this many minutes a game...
+FULL_MPG = 30  # ...fading to none here: a coach who plays him this much believes in him
+NEAR_MAX_SALARY = 35_000_000  # max contracts start around $40M: pay this high was limited by the rules
+ROOKIE_DEAL_SEASONS = 4
 
 
 def skill_paid_for(salary: float) -> float:
@@ -34,16 +50,38 @@ def skill_paid_for(salary: float) -> float:
     return REPLACEMENT_PIE + (salary / (DOLLARS_PER_PIE * EXPECTED_PLAYING_TIME)) ** (1 / STAR_POWER)
 
 
-def skill_with_contract(skill: float, salaries: dict[int, int]) -> float:
-    """The stats skill, moved toward what his contract says when that's higher.
+def on_rookie_deal(draft_year: int | None) -> bool:
+    """Could he still be on his first contract? Its price was set before he ever played."""
+    return draft_year is not None and CURRENT_SEASON - draft_year < ROOKIE_DEAL_SEASONS
+
+
+def limited_role(minutes_share: float) -> float:
+    """1.0 = 18 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
+    minutes = minutes_share * STARTER_MINUTES
+    return min(max((FULL_MPG - minutes) / (FULL_MPG - LIMITED_MPG), 0.0), 1.0)
+
+
+def skill_with_contract(
+    skill: float, salaries: dict[int, int], minutes_share: float = 1.0, rookie_deal: bool = False
+) -> float:
+    """The stats skill, moved toward what his contract says.
+
+    Up when the contract says he's better; down only for a cheap veteran with limited minutes.
 
     Example: Camara, stats 0.076, $18.1M a year with 4 seasons left
         -> 0.076 + 0.75 * (0.113 - 0.076) = 0.104
+    Example: Ty Jerome, stats 0.202, $9.2M, 22 minutes a game
+        -> 0.202 - 0.5 * 0.66 * (0.202 - 0.093) = 0.166
     """
     if not salaries:
         return skill
     # Use his best-paid season, in today's money: an extension he already signed
     # may only start next year (Cason Wallace is still on his rookie salary).
     best_salary = max(pay / CAP_GROWTH ** (season - CURRENT_SEASON) for season, pay in salaries.items())
+    paid_like = skill_paid_for(best_salary)
+    if paid_like < skill:
+        if rookie_deal or best_salary >= NEAR_MAX_SALARY:
+            return skill
+        return skill - LOW_PAY_TRUST * limited_role(minutes_share) * (skill - paid_like)
     trust = min(TRUST_PER_EXTRA_SEASON * (len(salaries) - 1), MAX_TRUST)
-    return skill + trust * max(skill_paid_for(best_salary) - skill, 0.0)
+    return skill + trust * (paid_like - skill)

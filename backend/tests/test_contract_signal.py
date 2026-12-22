@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.valuation.contract_signal import skill_paid_for, skill_with_contract
+from app.valuation.contract_signal import on_rookie_deal, skill_paid_for, skill_with_contract
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import on_court_value
 
@@ -39,3 +39,33 @@ def test_no_contract_changes_nothing():
 
 def test_extension_that_starts_next_season_counts():
     assert skill_with_contract(0.076, deal(5, 25, 27, 29)) > skill_with_contract(0.076, deal(5, 5, 5, 5))
+
+
+# --- cheap veterans with limited minutes ---------------------------------------
+
+JEROME = deal(9.2, 9.7)  # stats 0.202, 22 minutes a game
+LIMITED, FULL = 22 / 34, 33 / 34
+
+
+def test_cheap_veteran_with_limited_minutes_moves_toward_his_pay():
+    assert skill_with_contract(0.202, JEROME, LIMITED) == pytest.approx(0.166, abs=0.002)
+
+
+def test_cheap_player_with_full_minutes_is_left_alone():
+    """Coaches already trust him, so it's just a bargain (Deni Avdija)."""
+    assert skill_with_contract(0.178, deal(13.1, 11.9), FULL) == 0.178
+
+
+def test_cheap_rookie_deal_is_left_alone():
+    assert skill_with_contract(0.15, deal(5, 5, 6), LIMITED, rookie_deal=True) == 0.15
+
+
+def test_max_contract_is_left_alone():
+    """The rules stop anyone from paying him more, so his pay isn't a warning."""
+    assert skill_with_contract(0.22, deal(42, 45), LIMITED) == 0.22
+
+
+def test_rookie_deals_last_four_seasons():
+    assert on_rookie_deal(CURRENT_SEASON - 3)
+    assert not on_rookie_deal(CURRENT_SEASON - 4)
+    assert not on_rookie_deal(None)  # undrafted

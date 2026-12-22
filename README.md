@@ -112,14 +112,16 @@ Things it gets wrong or leaves out:
   the games he hasn't played. That was tuned on only 150 player-seasons.
 - **Contracts fill in what stats miss.** A player with years left on his deal is
   rated partly by his salary, which helps defenders but also flatters some
-  overpaid players.
+  overpaid players. Cheap veterans who play under 30 minutes are marked down,
+  because teams don't pay star prices for them.
 - **Draft spots are a simplified guess.** They use this season's records, roster
   strength and the new 2027 lottery odds, but rank all 30 teams together instead of
   working out each conference's play-in. Rules after 2029 aren't decided, so the
   same odds are assumed.
 - **Counteroffers are small.** The other GM changes at most two things about your
   offer (`backend/app/valuation/counter.py`); it never proposes a new trade.
-- **Draft pick prices are judgment.** Simple "best of / worst of" picks can be
+- **Draft pick prices are rough.** They're set to match what the last two draft classes
+  are worth now, which is only 60 players. Simple "best of / worst of" picks can be
   traded, but picks with protections or more complicated conditions (about a
   quarter of them) can't.
 - **After a contract ends, only stars keep value.** A team is assumed to have a

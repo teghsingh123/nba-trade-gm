@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
-from app.valuation.contract_signal import skill_with_contract
-from app.valuation.draft_signal import starting_guess
+from app.valuation.contract_signal import on_rookie_deal, skill_with_contract
+from app.valuation.draft_signal import starting_guess, starting_role
 from app.valuation.injury_severity import CurrentInjury, after_effects
 from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
 from app.valuation.player import PlayerInputs
@@ -68,7 +68,8 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
         stats_skill = skill_rating(lines[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick))
-        skill = skill_with_contract(stats_skill, salaries[p.nba_player_id])
+        role = minutes_share(lines[p.nba_player_id], *starting_role(p.draft_year, p.draft_pick))
+        skill = skill_with_contract(stats_skill, salaries[p.nba_player_id], role, on_rookie_deal(p.draft_year))
         skills = project_skill(skill, age, SEASONS)
         availability = [h * g for h, g in zip(healthy, games_share)]
         if injury:
@@ -83,7 +84,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             skills=skills,
             availability=availability,
             salaries=salaries[p.nba_player_id],
-            minutes_share=minutes_share(lines[p.nba_player_id]),
+            minutes_share=role,
             injury=injury,
         )
     return result

@@ -159,22 +159,23 @@ def skill_rating(
     return top / bottom
 
 
-def minutes_share(lines: list[SeasonLine]) -> float:
+def minutes_share(lines: list[SeasonLine], prior_mpg: float = PRIOR_MPG, prior_games: float = PRIOR_GAMES) -> float:
     """How big is his role? Minutes per game as a share of a starter's 34.
 
     PIE measures how well he plays WHILE he's on the court. A backup with a
     great PIE in 17 minutes still helps for only half as long as a star.
 
     Averages his seasons by games played (recent seasons count more), and pulls
-    players with few games toward PRIOR_MPG.
+    players with few games toward prior_mpg (first- and second-year players get their
+    own: see draft_signal.py).
 
     Examples:
         no games at all            -> 0.35 (12 / 34)
         60 games at 34 minutes     -> 0.91
         60 games at 17 minutes     -> 0.48
     """
-    top = PRIOR_GAMES * PRIOR_MPG
-    bottom = PRIOR_GAMES
+    top = prior_games * prior_mpg
+    bottom = prior_games
 
     for line in lines:
         games = line.games_played * SEASON_WEIGHTS.get(CURRENT_SEASON - line.season, 0.0)

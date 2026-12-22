@@ -16,7 +16,7 @@ from app.models import Contract, Injury, Player, PlayerSeasonStats
 from app.player_data import season_line
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
-from app.valuation.draft_signal import starting_guess
+from app.valuation.draft_signal import starting_guess, starting_role
 from app.valuation.skill import CURRENT_SEASON, minutes_share, skill_rating
 from app.valuation.value import surplus_by_season
 
@@ -54,7 +54,7 @@ def main() -> None:
         )
         available = availability_by_season(injury_return.get(pid), today, SEASONS)
         values[player.name] = surplus_by_season(
-            skills, available, salaries[pid], today, minutes_share(lines[pid])
+            skills, available, salaries[pid], today, minutes_share(lines[pid], *starting_role(player.draft_year, player.draft_pick))
         )
 
     ranked = sorted(values.items(), key=lambda kv: sum(kv[1].values()), reverse=True)

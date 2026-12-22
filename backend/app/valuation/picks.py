@@ -9,7 +9,9 @@ decide its price:
     2032. So the further away a draft is, the more its pick is priced like an
     average one.
 
-The dollar numbers are judgment, on the same scale as player values.
+The dollar numbers are set so that a pick costs about what the rookies it turns into
+are worth. The first-rounders of 2025 and 2026 average about $23M each in our own
+player values, counting the ones worth nothing as 0; the average first here is $22M.
 """
 
 import math
@@ -25,7 +27,7 @@ from app.valuation.draft_lottery import (
     second_round_chances,
 )
 from app.valuation.skill import CURRENT_SEASON
-from app.valuation.team_lens import RESALE_SHARE, SEASON_WEIGHTS, TeamProfile
+from app.valuation.team_lens import SEASON_WEIGHTS, TeamProfile
 
 M = 1_000_000
 NEXT_DRAFT = CURRENT_SEASON + 1  # the 2026-27 season ends with the 2027 draft
@@ -37,6 +39,10 @@ STANDINGS_TRUST_FADE = 0.7
 
 SEASON_GAMES = 82
 WIN_RATE_SPREAD = 0.15  # NBA win rates usually spread about this far from .500
+
+# We can guess about where a team will finish, not the exact place. So we average the
+# places around the guess. Without this, one place (16th to 17th) moved a pick by $16M.
+PLACES_OFF = 3
 
 
 @dataclass
@@ -80,11 +86,11 @@ class PickInputs:
 def slot_value(slot: int, round: int) -> float:
     """What the pick at this place in its round (1 to 30) is worth, in dollars.
 
-    First round:  #1 $130M, #5 $72M, #10 $37M, #20 $15M, #30 $11M
+    First round:  #1 $100M, #5 $48M, #10 $21M, #20 $7M, #30 $5M
     Second round: #1 (31st overall) $5M, down to $1M
     """
     if round == 1:
-        return (10 + 120 * math.exp(-(slot - 1) / 6)) * M
+        return (5 + 95 * math.exp(-(slot - 1) / 5)) * M
     return (5 - 4 * (slot - 1) / (TEAMS - 1)) * M
 
 
@@ -97,27 +103,40 @@ def predicted_positions(
 ) -> dict[int, int]:
     """{team id: place in the standings}, 1 = the worst record.
 
-    strength is how good each roster looks to our player model. For later drafts
-    that's all we use. This season's record decides the next draft, so there we
-    project final wins:
+    strength is how good each roster looks to our player model. A team's expected win
+    rate is halfway between its record this season and what its roster suggests: the
+    model can be wrong about a roster, and winning teams tend to keep winning.
+
+    Later drafts go by that win rate. The next draft also counts the wins a team
+    already has:
 
         wins so far + games left * expected win rate
 
-    where the expected win rate is halfway between the team's record and what its
-    roster suggests. Example: 4-23 with a roster that suggests 40% wins:
+    Example: 4-23 with a roster that suggests 40% wins:
         4 + 55 * (0.15 + 0.40) / 2 = 19 wins
     """
     score = strength
-    if draft_year == NEXT_DRAFT and all(t.wins + t.losses > 0 for t in teams.values()):
+    if all(t.wins + t.losses > 0 for t in teams.values()):
         average, spread = mean(strength.values()), pstdev(strength.values()) or 1.0
         score = {}
         for tid, team in teams.items():
             played = team.wins + team.losses
             roster_rate = 0.5 + WIN_RATE_SPREAD * (strength[tid] - average) / spread
             rate = (team.wins / played + roster_rate) / 2
-            score[tid] = team.wins + (SEASON_GAMES - played) * rate
+            score[tid] = team.wins + (SEASON_GAMES - played) * rate if draft_year == NEXT_DRAFT else rate
     worst_first = sorted(teams, key=lambda tid: score[tid])
     return {tid: position for position, tid in enumerate(worst_first, start=1)}
+
+
+def chances_around(position: int) -> list[float]:
+    """Lottery chances averaged over the places near this one, the closest counting most.
+
+    Example: 16th counts four times, 15th and 17th three times, ... 13th and 19th once.
+    """
+    places = range(max(position - PLACES_OFF, 1), min(position + PLACES_OFF, TEAMS) + 1)
+    weights = [PLACES_OFF + 1 - abs(place - position) for place in places]
+    options = [lottery_chances(place) for place in places]
+    return [sum(w * o[spot] for w, o in zip(weights, options)) / sum(weights) for spot in range(TEAMS)]
 
 
 def spot_chances(draft_year: int, round: int, position: int, team: str = "") -> list[float]:
@@ -128,7 +147,7 @@ def spot_chances(draft_year: int, round: int, position: int, team: str = "") -> 
     every spot is equally likely.
     """
     trust = standings_trust(draft_year)
-    chances = [trust * c + (1 - trust) / TEAMS for c in lottery_chances(position)]
+    chances = [trust * c + (1 - trust) / TEAMS for c in chances_around(position)]
     chances = apply_best_spot(chances, BEST_SPOT_ALLOWED.get((draft_year, team), 1))
     return chances if round == 1 else second_round_chances(chances)
 
@@ -158,10 +177,15 @@ def ranked_chances(picks: Sequence[list[float]], rank: int) -> list[float]:
 def expected_value(chances: list[float], round: int) -> float:
     """A pick's price before any team's own preferences: each spot's value times its chance.
 
-    Examples (first round): worst team's 2027 pick -> $51M, 4th-worst -> $57M (more lottery
-    balls), best team's -> $16M. By 2033 all three are $34M to $38M.
+    Examples (first round): worst team's 2027 pick -> $33M, 5th-worst -> $37M (more lottery
+    balls), best team's -> $9M. By 2033 all three are $21M to $24M.
     """
     return sum(chance * slot_value(spot, round) for spot, chance in enumerate(chances, start=1))
+
+
+# The share of a pick's price that even an all-in team counts. Lower than a player's
+# RESALE_SHARE (team_lens.py) because teams trying to win now do sell picks cheaply.
+PICK_RESALE_SHARE = 0.7
 
 
 def pick_value(pick: PickInputs, team: TeamProfile) -> float:
@@ -170,12 +194,12 @@ def pick_value(pick: PickInputs, team: TeamProfile) -> float:
     Rookies need time, so a pick helps most in years two to four after the draft.
     We average the team's season weights over those years: a rebuilding team counts
     a pick almost in full, an all-in team much less. Like a player, it's never worth
-    less than RESALE_SHARE of its price, because the team can always trade it.
+    less than PICK_RESALE_SHARE of its price, because the team can always trade it.
     """
     weights = SEASON_WEIGHTS[team.direction]
     first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
     good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
-    return pick.market_value * max(mean(good_years), RESALE_SHARE)
+    return pick.market_value * max(mean(good_years), PICK_RESALE_SHARE)
 
 
 def stepien_problem(

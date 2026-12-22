@@ -59,7 +59,16 @@ def test_far_away_picks_are_priced_closer_to_average():
 
 
 def test_finishing_in_the_bottom_three_is_worse_than_just_above_it():
-    assert first(2027, 4) > first(2027, 3) == first(2027, 1) > first(2027, 15) > first(2027, 30)
+    assert first(2027, 6) > first(2027, 1) > first(2027, 15) > first(2027, 30)
+
+
+def test_one_place_in_the_standings_barely_moves_a_price():
+    prices = [first(2027, position) for position in range(1, 31)]
+    assert max(abs(a - b) for a, b in zip(prices, prices[1:])) < 5 * M
+
+
+def test_average_first_costs_about_what_rookies_are_worth():
+    assert sum(slot_value(s, 1) for s in range(1, 31)) / 30 == pytest.approx(22 * M, abs=2 * M)
 
 
 def test_teams_barred_from_the_top_spots_have_a_cheaper_pick():
@@ -88,11 +97,12 @@ def league(records: list[tuple[int, int]]) -> dict[int, TeamProfile]:
     return {i: TeamProfile(f"T{i}", TeamDirection.BUYING, wins=w, losses=l) for i, (w, l) in enumerate(records)}
 
 
-def test_record_matters_for_the_next_draft_only():
+@pytest.mark.parametrize("year", [2027, 2029])
+def test_record_counts_for_every_draft(year):
+    """Memphis: 19-11, but the model doesn't rate the roster. Not a bottom team."""
     teams = league([(4, 23), (15, 13), (22, 6)])
     strength = {0: 3.0, 1: 2.0, 2: 1.0}  # the rosters say the opposite of the records
-    assert predicted_positions(2027, strength, teams) == {0: 1, 1: 2, 2: 3}
-    assert predicted_positions(2029, strength, teams) == {2: 1, 1: 2, 0: 3}
+    assert predicted_positions(year, strength, teams) == {0: 1, 1: 2, 2: 3}
 
 
 def test_roster_breaks_the_tie_between_equal_records():
