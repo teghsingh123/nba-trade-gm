@@ -93,6 +93,8 @@ class Player(Base):
     position: Mapped[str]
     name: Mapped[str]
     birth_date: Mapped[date | None]
+    draft_year: Mapped[int | None]  # NULL = undrafted (from load_draft)
+    draft_pick: Mapped[int | None]  # 1 to 60, counting through both rounds
 
 
 class Contract(Base):

@@ -16,6 +16,7 @@ from app.models import Contract, Injury, Player, PlayerSeasonStats
 from app.player_data import season_line
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
+from app.valuation.draft_signal import starting_guess
 from app.valuation.skill import CURRENT_SEASON, minutes_share, skill_rating
 from app.valuation.value import surplus_by_season
 
@@ -48,7 +49,9 @@ def main() -> None:
         if pid not in salaries:
             continue  # no contract in our data: nothing to trade
         age = age_in_season(player.birth_date, CURRENT_SEASON) if player.birth_date else DEFAULT_AGE
-        skills = project_skill(skill_rating(lines[pid]), age, SEASONS)
+        skills = project_skill(
+            skill_rating(lines[pid], *starting_guess(player.draft_year, player.draft_pick)), age, SEASONS
+        )
         available = availability_by_season(injury_return.get(pid), today, SEASONS)
         values[player.name] = surplus_by_season(
             skills, available, salaries[pid], today, minutes_share(lines[pid])

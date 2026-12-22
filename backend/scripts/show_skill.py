@@ -17,6 +17,7 @@ from app.models import Injury, Player, PlayerSeasonStats
 from app.player_data import season_line
 from app.valuation.aging import age_in_season, project_skill
 from app.valuation.availability import availability_by_season
+from app.valuation.draft_signal import starting_guess
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, skill_rating
 
 PROJECTION_SEASONS = 5
@@ -36,7 +37,10 @@ def main() -> None:
             for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
         }
 
-    ratings = {name: skill_rating(lines_by_player[p.nba_player_id]) for name, p in players.items()}
+    ratings = {
+        name: skill_rating(lines_by_player[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick))
+        for name, p in players.items()
+    }
     ranked = sorted(ratings.items(), key=lambda kv: kv[1], reverse=True)
 
     print("Top 15:")

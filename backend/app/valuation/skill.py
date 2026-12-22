@@ -123,15 +123,18 @@ def season_skill(line: SeasonLine) -> float:
     return line.pie + scoring_bonus + defense_bonus(line) + on_off_bonus(line)
 
 
-def skill_rating(lines: list[SeasonLine]) -> float:
+def skill_rating(
+    lines: list[SeasonLine], prior_pie: float = PRIOR_PIE, prior_minutes: float = PRIOR_MINUTES
+) -> float:
     """Blend a player's seasons into one shrunk skill number.
 
     A weighted average, where each season's "weight" is its total minutes
-    times its season weight, and the prior counts as PRIOR_MINUTES at PRIOR_PIE:
+    times its season weight, and the prior counts as prior_minutes at prior_pie
+    (first- and second-year players get their own: see draft_signal.py):
 
-                  PRIOR_MINUTES * PRIOR_PIE  +  sum(weight * season_skill)
+                  prior_minutes * prior_pie  +  sum(weight * season_skill)
         rating = ------------------------------------------------
-                  PRIOR_MINUTES              +  sum(weight)
+                  prior_minutes              +  sum(weight)
 
     Examples (with the constants above):
         no seasons at all                      -> 0.08 (just the prior)
@@ -139,9 +142,9 @@ def skill_rating(lines: list[SeasonLine]) -> float:
         850 minutes at PIE 0.254 this season   -> about 0.189
     """
     
-    top = PRIOR_MINUTES * PRIOR_PIE
+    top = prior_minutes * prior_pie
 
-    bottom = PRIOR_MINUTES
+    bottom = prior_minutes
 
     for line in lines:
         seasons_ago = CURRENT_SEASON - line.season

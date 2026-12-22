@@ -47,6 +47,7 @@ uv run python -m scripts.load_contracts
 uv run python -m scripts.load_stats
 uv run python -m scripts.load_free_agents
 uv run python -m scripts.load_stats
+uv run python -m scripts.load_draft
 uv run python -m scripts.load_standings
 uv run python -m scripts.load_picks
 uv run python -m scripts.load_injuries
@@ -81,7 +82,7 @@ isn't running.
 
 ## Data sources & credits
 
-- **Teams, rosters, player info, free agents:** [nba_api](https://github.com/swar/nba_api)
+- **Teams, rosters, player info, free agents, draft history:** [nba_api](https://github.com/swar/nba_api)
 - **Contracts:** courtesy of [cap-lab](https://github.com/lblommesteyn/cap-lab)
   by lblommesteyn, compiled from [Basketball-Reference](https://www.basketball-reference.com/contracts/players.html).
   Downloaded at run time and not redistributed in this repo.
@@ -107,6 +108,8 @@ Things it gets wrong or leaves out:
 - **Defense is only partly measured.** The rating uses deflections, shot defense
   and on/off numbers, picked by how well they predicted the next season. On/off
   also depends on teammates, and players traded mid-season don't get one.
+- **Rookies are a guess.** In a player's first two seasons, his draft spot fills in for
+  the games he hasn't played. That was tuned on only 150 player-seasons.
 - **Contracts fill in what stats miss.** A player with years left on his deal is
   rated partly by his salary, which helps defenders but also flatters some
   overpaid players.

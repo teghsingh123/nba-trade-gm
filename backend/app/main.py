@@ -282,7 +282,7 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
     if player.nba_team_id == my_id:
         others = [(team, rosters[tid]) for tid, team in teams.items() if tid != my_id]
         packages = {team.abbreviation: packages_with(tid) for tid, team in teams.items() if tid != my_id}
-        ideas = shop_player(teams[my_id], player, others, request.max_players, today, packages)
+        ideas = shop_player(teams[my_id], player, others, request.max_players, today, packages) # type: ignore
     else:
         offerable = [p for p in rosters[my_id] if p.nba_player_id not in request.keep]
         other = teams[player.nba_team_id]

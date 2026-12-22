@@ -13,6 +13,7 @@ from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSea
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
 from app.valuation.contract_signal import skill_with_contract
+from app.valuation.draft_signal import starting_guess
 from app.valuation.injury_severity import CurrentInjury, after_effects
 from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
 from app.valuation.player import PlayerInputs
@@ -66,7 +67,8 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
         else:
             healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
-        skill = skill_with_contract(skill_rating(lines[p.nba_player_id]), salaries[p.nba_player_id])
+        stats_skill = skill_rating(lines[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick))
+        skill = skill_with_contract(stats_skill, salaries[p.nba_player_id])
         skills = project_skill(skill, age, SEASONS)
         availability = [h * g for h, g in zip(healthy, games_share)]
         if injury:
