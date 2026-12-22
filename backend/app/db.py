@@ -10,7 +10,9 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
 
-engine = create_engine(settings.database_url)
+# pool_pre_ping: test a connection before using it. The online database goes to sleep
+# when nobody's using it, which drops connections we thought were still open.
+engine = create_engine(settings.database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine)
 
 # Predictable names for indexes and constraints, e.g. "ix_players_nba_team_id".
