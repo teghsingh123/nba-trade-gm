@@ -61,7 +61,10 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     for p in session.scalars(select(Player)):
         age = age_in_season(p.birth_date, CURRENT_SEASON) if p.birth_date else DEFAULT_AGE
         injury = injuries.get(p.nba_player_id)
-        healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
+        if injury and injury.expected_return is None:
+            healthy = [0.0] * SEASONS  # nobody knows if he'll be back, so don't count on any games
+        else:
+            healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
         skill = skill_with_contract(skill_rating(lines[p.nba_player_id]), salaries[p.nba_player_id])
         skills = project_skill(skill, age, SEASONS)

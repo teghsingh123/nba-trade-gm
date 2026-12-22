@@ -37,6 +37,9 @@ uv run python -m scripts.check_db
   trades by balance were inspired by cap-lab's write-ups (no code copied)
 - **Draft picks:** also from cap-lab, compiled from [SalarySwish](https://www.salaryswish.com/draft/2027),
   with the same rule: downloaded at run time, not redistributed
+- **Injuries:** [ESPN](https://www.espn.com/nba/injuries), downloaded at run time and not
+  redistributed, plus my own corrections in `data/injury_corrections.csv`. They change daily;
+  refresh with `uv run python -m scripts.load_injuries` from `backend`
 - **Team directions:** my own judgment, in `data/team_directions.csv`
 
 ## Status
@@ -76,7 +79,8 @@ Things the first version gets wrong, to fix later:
 - **Injury after-effects are judgment**, guided by studies of NBA players
   (`backend/app/valuation/injury_severity.py`). Only current injuries count: a player
   already back from a torn Achilles is judged by his stats. Severity is read from the
-  description in `data/injuries.csv`, so a vague "Knee" counts as minor.
+  description, so a vague "Knee" counts as minor unless
+  `data/injury_corrections.csv` says what it really is.
 - **Missed games are a rough guess.** Everyone is expected to miss some games,
   more with age, but last season's games predict next season's only weakly. The
   return date for a current injury is also just an estimate.

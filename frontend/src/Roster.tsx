@@ -107,7 +107,7 @@ function PlayerCard({ player }: { player: RosterPlayer }) {
                         <p className={injury ? "bad" : "good"}>
                             {injury
                                 ? `${injury.status}: ${formatInjury(injury)}${
-                                      injury.expected_return_date ? `, back ${formatDate(injury.expected_return_date)}` : ""
+                                      injury.expected_return_date ? `, back ${formatDate(injury.expected_return_date)}` : ", no return date"
                                   }`
                                 : "Healthy"}
                         </p>

@@ -61,7 +61,7 @@ class CurrentInjury:
     """A player's open injury (plain data, no database)."""
 
     injury_type: str
-    expected_return: date | None
+    expected_return: date | None  # None = nobody knows if or when he'll be back
 
     @property
     def severity(self) -> Severity:
