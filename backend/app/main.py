@@ -44,6 +44,7 @@ from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
 from app.ai_gm import gm_reply
+from app.ai_limit import use_ai_call
 
 
 MAX_IDEAS = 25  # the Trade Finder can find hundreds; send only the fairest
@@ -411,7 +412,8 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
         offer = Offer(a_sends, b_sends, a_picks, b_picks)
         counter = find_counter(team_a, roster_a, team_b, offer, league_picks, free_picks_a, today)
 
-    reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter)
+    ai_allowed = settings.ai_gm_enabled and use_ai_call(session, today, settings.ai_daily_limit)
+    reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter, ai_allowed)
 
     return TradeResult(
         team_a=to_out(verdict_a),

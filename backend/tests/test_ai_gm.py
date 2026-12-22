@@ -175,3 +175,10 @@ def test_claude_answer_is_used(monkeypatch):
     monkeypatch.setattr(ai_gm, "_ask_claude", lambda *args: "Love this deal.")
     reply = gm_reply(TEAM, verdict(["A"], ["B"], 10 * M), [], TODAY)
     assert (reply.source, reply.message) == ("ai", "Love this deal.")
+
+
+def test_daily_limit_reached_uses_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "ai_gm_enabled", True)
+    monkeypatch.setattr(ai_gm, "_ask_claude", lambda *args: "Love this deal.")
+    reply = gm_reply(TEAM, verdict(["A"], ["B"], 10 * M), [], TODAY, ai_allowed=False)
+    assert reply.source == "fallback"

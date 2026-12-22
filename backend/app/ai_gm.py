@@ -86,9 +86,10 @@ def gm_reply(
     players_in_trade: list[PlayerInputs],
     today: date,
     counter: Counter | None = None,
+    ai_allowed: bool = True,
 ) -> GMReply:
     """The GM's answer to a trade: Claude's explanation, or the template if Claude fails."""
-    if not settings.ai_gm_enabled:
+    if not settings.ai_gm_enabled or not ai_allowed:
         return GMReply(fallback_reply(verdict, counter), "fallback")
     try:
         return GMReply(_ask_claude(gm_team, verdict, players_in_trade, today, counter), "ai")

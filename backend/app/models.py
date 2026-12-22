@@ -177,3 +177,12 @@ class PlayerSeasonStats(Base):
         CheckConstraint("games_played >= 0", name="games_non_negative"),
         CheckConstraint("minutes_per_game >= 0", name="minutes_non_negative"),
     )
+
+
+class AIUsage(Base):
+    """How many AI GM calls were made each day."""
+
+    __tablename__ = "ai_usage"
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    calls: Mapped[int]

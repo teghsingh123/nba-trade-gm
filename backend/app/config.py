@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     ai_gm_enabled: bool = True
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-haiku-5-5"
+    ai_daily_limit: int = 50
 
     # Web pages allowed to call this API from a browser (CORS). The default is
     # the Vite dev server; add the real site's address when you deploy.
@@ -31,4 +32,4 @@ class Settings(BaseSettings):
     frontend_origins: list[str] = ["http://localhost:5173"]
 
 
-settings = Settings()
+settings = Settings() # type: ignore
