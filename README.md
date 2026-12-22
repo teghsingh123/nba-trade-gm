@@ -139,5 +139,7 @@ Things it gets wrong or leaves out:
   more with age, but last season's games predict next season's only weakly. The
   return date for a current injury is also just an estimate.
 - **Decline after 35 is judgment.** Too few players last that long to measure it.
+- **So is the risk in long contracts for older players.** Each future season at 32 or older
+  counts 10% less for every such year ahead, because GMs don't pay full price for it.
 - **The numbers are starting guesses** (age curve, star premium, team
   weights). Test them against real past trades.

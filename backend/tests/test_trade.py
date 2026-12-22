@@ -44,7 +44,7 @@ def team(direction: TeamDirection, **flags) -> TeamProfile:
 # A star in his prime on a fair long contract.
 STAR = make_player("Prime Star", skill=0.19, age=26, salaries=[40 * M] * 4)
 # An aging star on a short, big contract.
-OLD_STAR = make_player("Old Star", skill=0.17, age=33, salaries=[45 * M] * 2)
+OLD_STAR = make_player("Old Star", skill=0.18, age=33, salaries=[45 * M] * 2)
 # A declining veteran on a big contract.
 OLD_BIG_CONTRACT = make_player("Old Vet", skill=0.13, age=35, salaries=[50 * M] * 3)
 # A promising young player on a cheap rookie deal.

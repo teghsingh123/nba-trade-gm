@@ -5,7 +5,8 @@ from datetime import date
 import pytest
 
 from app.models import TeamDirection
-from app.valuation.team_lens import TeamProfile, keep_value, value_to_team
+from app.valuation.player import PlayerInputs
+from app.valuation.team_lens import TeamProfile, certainty, keep_value, player_value, value_to_team
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -79,3 +80,28 @@ def test_seasons_after_the_contract_count_for_a_star_only():
 def test_keep_value_is_never_negative():
     assert keep_value(0.0, 3) == 0.0
     assert keep_value(200 * M, 3) > 0
+
+
+@pytest.mark.parametrize(
+    "age, years_ahead, expected",
+    [
+        (24, 5, 1.0),  # still only 29
+        (30, 1, 1.0),
+        (30, 2, 0.9),  # his first season at 32
+        (30, 4, 0.7),
+        (38, 0, 1.0),  # this season always counts in full
+        (38, 2, 0.8),
+    ],
+)
+def test_far_off_seasons_of_older_players_count_less(age, years_ahead, expected):
+    assert certainty(age, years_ahead) == pytest.approx(expected)
+
+
+def test_same_long_contract_is_worth_less_on_an_older_player():
+    def star(age: int) -> PlayerInputs:
+        salaries = {2026 + i: 50_000_000 for i in range(5)}
+        return PlayerInputs(1, "Star", 1, age, [0.2] * 6, [0.76] * 6, salaries, 0.9)
+
+    team = TeamProfile("AAA", TeamDirection.CONTENDING)
+    today = date(2026, 10, 1)
+    assert player_value(star(30), team, today) < player_value(star(24), team, today)

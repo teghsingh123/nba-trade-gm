@@ -144,6 +144,30 @@ BUYERS = [
 ]
 RESALE_SHARE = 0.7  # the share of the market price a GM can count on getting
 
+# A GM doesn't pay full price for what a player might do in his 30s, years from now.
+# The age curve gives the likely decline, but not the risk of a sudden one. Without
+# this, Houston gave up Sengun (24), Eason and two firsts for Donovan Mitchell (30),
+# mostly for his seasons at 32 to 34.
+# This is judgment: our stats only cover three seasons, too few to measure it.
+RISKY_AGE = 32
+RISK_PER_YEAR = 0.1
+
+
+def certainty(age_now: int, years_ahead: int) -> float:
+    """How much of a future season's play a GM is willing to pay for.
+
+    It loses 10% for each year ahead at which he'll be 32 or older. This season always
+    counts in full, because everyone can see how good he is now.
+
+    Examples:
+        age 24, 5 years ahead -> 1.0 (he'll be 29)
+        age 30, 1 year ahead  -> 1.0 (31)
+        age 30, 4 years ahead -> 0.7 (34, his third season at 32 or older)
+        age 38, 2 years ahead -> 0.8
+    """
+    risky_years = min(age_now + years_ahead - RISKY_AGE + 1, years_ahead)
+    return 1.0 - RISK_PER_YEAR * max(risky_years, 0)
+
 
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     """What a player is worth to a team in a trade: the number judge_trade() uses.
@@ -157,10 +181,12 @@ def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
 
     A bad contract has no buyer, so it stays negative.
     """
+    # Salary isn't discounted: the team owes it however he plays.
+    can_count_on = [a * certainty(player.age, i) for i, a in enumerate(player.availability)]
 
     def value_for(t: TeamProfile) -> float:
         return value_to_team(
-            player.skills, player.availability, player.salaries, today, t, player.minutes_share
+            player.skills, can_count_on, player.salaries, today, t, player.minutes_share
         )
 
     own = value_for(team)
