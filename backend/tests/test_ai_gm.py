@@ -5,6 +5,7 @@ every run), so these test everything around it: the fallback sentences, the
 player profile Claude reads, and that any failure falls back instead of crashing.
 """
 
+import json
 from datetime import date
 from types import SimpleNamespace
 
@@ -83,6 +84,15 @@ def test_claude_is_told_about_the_counter_only_when_there_is_one():
     assert '"counteroffer"' in ai_gm._trade_brief(TEAM, no, [], counter)
     assert "GSW 2029 first-round pick" in ai_gm._trade_brief(TEAM, no, [], counter)
     assert '"counteroffer"' not in ai_gm._trade_brief(TEAM, no, [])
+
+
+def test_brief_says_which_way_a_bad_contract_goes():
+    # The Pelicans once said they were "moving off" Draymond Green's contract in a trade FOR him.
+    trade = verdict(["Arriving"], ["Leaving"], 10 * M)
+    trade.gets[0].value = trade.gives[0].value = -5 * M
+    brief = json.loads(ai_gm._trade_brief(TEAM, trade, []).split("\n", 1)[1])
+    assert "TAKE ON" in brief["you_would_get"][0]["meaning"]
+    assert "GET RID OF" in brief["you_would_give"][0]["meaning"]
 
 
 def test_fallback_joins_names():
