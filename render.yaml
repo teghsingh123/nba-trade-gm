@@ -18,6 +18,9 @@ services:
         value: 3.12.10
       - key: FRONTEND_ORIGINS
         value: '["https://teghsingh123.github.io"]'
+      # Cloudflare sits in front of Render and puts the visitor's real IP in this header.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
       # Private: Render asks for these, so they never go in this file.
       - key: DATABASE_URL
         sync: false
