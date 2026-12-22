@@ -134,10 +134,11 @@ export type Counteroffer = {
   team_b_net: number
 }
 
-// Where the API lives. In development that's uvicorn on port 8000; when you
-// deploy, set VITE_API_URL to the real address (Vite reads VITE_* variables
-// from the environment at build time).
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000"
+// Where the API lives. `npm run dev` uses uvicorn on your own machine; the
+// built site uses Render. (DEV is true only when running `npm run dev`.)
+const API_URL = import.meta.env.DEV
+  ? "http://localhost:8000"
+  : "https://nba-trade-gm-api.onrender.com"
 
 /** An error the API sent back on purpose, with its message (e.g. "LeBron James is not on GSW"). */
 export class ApiError extends Error {
