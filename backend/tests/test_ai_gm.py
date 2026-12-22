@@ -6,15 +6,18 @@ player profile Claude reads, and that any failure falls back instead of crashing
 """
 
 from datetime import date
+from types import SimpleNamespace
 
 import anthropic
 import pytest
 
 import app.ai_gm as ai_gm
-from app.ai_gm import fallback_explanation, gm_reply, player_profile
+from app.ai_gm import counter_sentence, fallback_explanation, fallback_reply, gm_reply, player_profile
 from app.config import settings
 from app.models import TeamDirection
+from app.valuation.counter import Counter
 from app.valuation.injury_severity import CurrentInjury
+from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile
@@ -53,6 +56,33 @@ def verdict(gets: list[str], gives: list[str], net: float) -> TeamVerdict:
 )
 def test_fallback_sentences(gets, gives, net, expected):
     assert fallback_explanation(verdict(gets, gives, net)) == expected
+
+
+STAY, NEW = SimpleNamespace(name="Al"), SimpleNamespace(name="Bo")
+PICK = PickInputs(1, 2029, 1, "GSW", 1, True, "GSW", 30 * M)
+
+
+@pytest.mark.parametrize(
+    ("add", "keep", "withhold", "expected"),
+    [
+        ([PICK], [], [], "If you add the GSW 2029 first-round pick, we have a deal."),
+        ([NEW], [STAY], [], "If you send Bo instead of Al, we have a deal."),
+        ([], [], [STAY], "If you let us keep Al, we have a deal."),
+        ([NEW, PICK], [], [STAY], "If you add Bo and the GSW 2029 first-round pick and let us keep Al, we have a deal."),
+    ],
+)
+def test_counter_sentences(add, keep, withhold, expected):
+    counter = Counter(offer=None, your_net=0, their_net=0, you_add=add, you_keep=keep, they_keep=withhold)
+    assert counter_sentence(counter) == expected
+    assert fallback_reply(verdict(["A"], ["B"], -25.7 * M), counter).endswith(" " + expected)
+
+
+def test_claude_is_told_about_the_counter_only_when_there_is_one():
+    no = verdict(["A"], ["B"], -25.7 * M)
+    counter = Counter(offer=None, your_net=0, their_net=0, you_add=[PICK], you_keep=[], they_keep=[])
+    assert '"counteroffer"' in ai_gm._trade_brief(TEAM, no, [], counter)
+    assert "GSW 2029 first-round pick" in ai_gm._trade_brief(TEAM, no, [], counter)
+    assert '"counteroffer"' not in ai_gm._trade_brief(TEAM, no, [])
 
 
 def test_fallback_joins_names():

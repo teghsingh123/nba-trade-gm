@@ -10,17 +10,20 @@
 //
 //  [Propose trade]
 //
-//  Utah Jazz: "We'll pass. ..."
+//  Utah Jazz: "We'll pass. ... If you add the GSW 2029 first-round pick, we have a deal."
+//  Their counteroffer: ...   [Accept counteroffer] [Edit it first]
 
 import { useState } from "react"
-import { ApiError, proposeTrade, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
-import { formatInjury, formatSalary, formatValue } from "./format"
+import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
+import { formatAssets, formatInjury, formatSalary, formatValue } from "./format"
 import { usePicks } from "./usePicks"
 import { useRoster } from "./useRoster"
 
 // A trade another screen started (Player Finder, Trade Finder): already ticked when this one opens.
-export type TradeStart = {
-    otherAbbr: string
+export type TradeStart = { otherAbbr: string } & Offer
+
+// What each side sends.
+type Offer = {
     mySends: number[] // player ids
     theirSends: number[]
     myPicks: number[] // pick ids
@@ -53,23 +56,35 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setError(null)
     }
 
-    function send() {
+    // Sends exactly the trade it's given, not the state: after setMySends(...) the state
+    // variable still holds the OLD value until React redraws, so "set, then send" would
+    // send the old trade.
+    function send(trade: Offer) {
         setSending(true)
         setError(null)
         setResult(null)
         proposeTrade({
             team_a: myTeam.abbreviation,
-            team_a_sends: mySends,
+            team_a_sends: trade.mySends,
             team_b: otherAbbr,
-            team_b_sends: theirSends,
-            team_a_picks: myPicks,
-            team_b_picks: theirPicks,
+            team_b_sends: trade.theirSends,
+            team_a_picks: trade.myPicks,
+            team_b_picks: trade.theirPicks,
         })
             .then(setResult)
             // An ApiError is a problem the API explained ("X is not on UTA").
             // Anything else means the API couldn't be reached at all.
             .catch((e: Error) => setError(e instanceof ApiError ? e.message : `Could not reach the API: ${e.message}`))
             .finally(() => setSending(false))
+    }
+
+    /** Tick the boxes to match a trade, and clear the old answer. */
+    function fillIn(trade: Offer) {
+        setMySends(trade.mySends)
+        setTheirSends(trade.theirSends)
+        setMyPicks(trade.myPicks)
+        setTheirPicks(trade.theirPicks)
+        setResult(null)
     }
 
     const nothingPicked = [mySends, theirSends, myPicks, theirPicks].every((ids) => ids.length === 0)
@@ -110,13 +125,24 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             </p>
 
             <p>
-                <button onClick={send} disabled={sending || nothingPicked}>
+                <button onClick={() => send({ mySends, theirSends, myPicks, theirPicks })} disabled={sending || nothingPicked}>
                     {sending ? "Waiting for their GM..." : "Propose trade"}
                 </button>
             </p>
 
             {error && <p className="bad">{error}</p>}
-            {result && <TradeAnswer result={result} myTeam={myTeam} otherTeam={otherTeam} />}
+            {result && (
+                <TradeAnswer
+                    result={result}
+                    myTeam={myTeam}
+                    otherTeam={otherTeam}
+                    onAcceptCounter={(trade) => {
+                        fillIn(trade)
+                        send(trade)
+                    }}
+                    onEditCounter={fillIn}
+                />
+            )}
         </>
     )
 }
@@ -221,8 +247,16 @@ function DraftPickList({ team, picked, onChange }: ListProps) {
     )
 }
 
+type TradeAnswerProps = {
+    result: TradeResult
+    myTeam: Team
+    otherTeam: Team
+    onAcceptCounter: (trade: Offer) => void
+    onEditCounter: (trade: Offer) => void
+}
+
 /** Their GM's answer, then what each side's value model thinks of the deal. */
-function TradeAnswer({ result, myTeam, otherTeam }: { result: TradeResult; myTeam: Team; otherTeam: Team }) {
+function TradeAnswer({ result, myTeam, otherTeam, onAcceptCounter, onEditCounter }: TradeAnswerProps) {
     const accepted = result.team_b.accepts
 
     return (
@@ -241,7 +275,11 @@ function TradeAnswer({ result, myTeam, otherTeam }: { result: TradeResult; myTea
                 </p>
             )}
 
-            <h3>How each front office values it</h3>
+            {result.counter && (
+                <CounterBox counter={result.counter} onAccept={onAcceptCounter} onEdit={onEditCounter} />
+            )}
+
+            <h3>How each front office values your offer</h3>
             <table>
                 <thead>
                     <tr>
@@ -256,6 +294,42 @@ function TradeAnswer({ result, myTeam, otherTeam }: { result: TradeResult; myTea
                     <VerdictRow label={otherTeam.nickname} verdict={result.team_b} />
                 </tbody>
             </table>
+        </>
+    )
+}
+
+/** The trade they'd say yes to instead. */
+function CounterBox({
+    counter,
+    onAccept,
+    onEdit,
+}: {
+    counter: Counteroffer
+    onAccept: (trade: Offer) => void
+    onEdit: (trade: Offer) => void
+}) {
+    const trade: Offer = {
+        mySends: counter.team_a_sends.map((p) => p.nba_player_id),
+        theirSends: counter.team_b_sends.map((p) => p.nba_player_id),
+        myPicks: counter.team_a_picks.map((p) => p.pick_id),
+        theirPicks: counter.team_b_picks.map((p) => p.pick_id),
+    }
+
+    return (
+        <>
+            <h3>Their counteroffer</h3>
+            <p>
+                <b>You send:</b> {formatAssets(counter.team_a_sends, counter.team_a_picks)}
+                <br />
+                <b>They send:</b> {formatAssets(counter.team_b_sends, counter.team_b_picks)}
+                <br />
+                <b>Net value to you:</b>{" "}
+                <span className={counter.team_a_net >= 0 ? "good" : "bad"}>{formatValue(counter.team_a_net)}</span>
+            </p>
+            <p>
+                <button onClick={() => onAccept(trade)}>Accept counteroffer</button>{" "}
+                <button onClick={() => onEdit(trade)}>Edit it first</button>
+            </p>
         </>
     )
 }

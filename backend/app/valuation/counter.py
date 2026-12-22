@@ -1,0 +1,145 @@
+"""Counteroffers: the GM said no, so what small change would make it a yes?
+
+We start from your offer and try every small change ("move"):
+
+    - you add one of your players or draft picks
+    - you send a different player instead of one you offered
+    - they keep one of the things you asked for (but never the main one)
+
+and every pair of moves. A counter has to:
+
+    1. be a yes for them (the same ACCEPT_MARGIN as any trade)
+    2. be allowed by the NBA's rules
+    3. not be a bad deal for you: a GM doesn't bother asking for something you'd
+       laugh at. You may lose up to MOST_YOU_MIGHT_OVERPAY.
+
+Out of those we take the one with the fewest moves, and then the best one for you.
+If nothing fits, there's no counter.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from itertools import combinations
+
+from app.valuation.picks import PickInputs, pick_value, stepien_problem
+from app.valuation.player import PlayerInputs
+from app.valuation.salary_rules import trade_problems
+from app.valuation.team_lens import TeamProfile, player_value
+from app.valuation.trade import ACCEPT_MARGIN
+
+MAX_MOVES = 2
+MOST_YOU_MIGHT_OVERPAY = 10_000_000  # judgment: people do pay a little extra for a player they want
+
+Asset = PlayerInputs | PickInputs
+
+
+@dataclass
+class Offer:
+    """A whole trade between you and them."""
+
+    you_send: list[PlayerInputs]
+    they_send: list[PlayerInputs]
+    your_picks: list[PickInputs]
+    their_picks: list[PickInputs]
+
+
+@dataclass
+class Counter:
+    """The new trade they propose, and how it differs from yours."""
+
+    offer: Offer
+    your_net: float
+    their_net: float
+    you_add: list[Asset]
+    you_keep: list[Asset]  # you offered it, but they'd rather have what's in you_add
+    they_keep: list[Asset]  # you asked for it, but they won't include it
+
+
+@dataclass(frozen=True)
+class Move:
+    """One change, as keys of assets (see _key)."""
+
+    add: tuple | None = None  # something of yours that joins the trade
+    remove: tuple | None = None  # something of yours that leaves it
+    withhold: tuple | None = None  # something of theirs that leaves it
+
+
+def _key(asset: Asset) -> tuple[str, int]:
+    """A unique name for a player or a pick. (Their id numbers could overlap.)"""
+    return ("pick", asset.pick_id) if isinstance(asset, PickInputs) else ("player", asset.nba_player_id)
+
+
+def find_counter(
+    you: TeamProfile,
+    your_players: Sequence[PlayerInputs],
+    them: TeamProfile,
+    offer: Offer,
+    league_picks: Sequence[PickInputs],
+    your_free_picks: Sequence[PickInputs],
+    today: date,
+) -> Counter | None:
+    """The smallest change to an offer they declined that they would accept, or None.
+
+    your_players is your whole roster; your_free_picks is every pick you may trade.
+    """
+    sent: list[Asset] = [*offer.you_send, *offer.your_picks]
+    asked: list[Asset] = [*offer.they_send, *offer.their_picks]
+    sent_keys, asked_keys = {_key(a) for a in sent}, {_key(a) for a in asked}
+    # Players with no contract in our data are worth $0 to the model, so asking for one means nothing.
+    more = [a for a in (*(p for p in your_players if p.salaries), *your_free_picks) if _key(a) not in sent_keys]
+
+    # Value everything once per team; after that, checking a trade is just adding.
+    assets = {_key(a): a for a in (*sent, *asked, *more)}
+
+    def value(asset: Asset, team: TeamProfile) -> float:
+        return pick_value(asset, team) if isinstance(asset, PickInputs) else player_value(asset, team, today)
+
+    to_you = {k: value(a, you) for k, a in assets.items()}
+    to_them = {k: value(a, them) for k, a in assets.items()}
+
+    main_ask = max(asked_keys, key=lambda k: to_you[k], default=None)
+    moves = [Move(add=_key(a)) for a in more]
+    moves += [Move(add=_key(a), remove=_key(p)) for a in more if isinstance(a, PlayerInputs) for p in offer.you_send]
+    moves += [Move(withhold=k) for k in asked_keys if k != main_ask]
+
+    def net(values: dict[tuple, float], gets: set, gives: set) -> float:
+        return sum(values[k] for k in gets) - sum(values[k] for k in gives)
+
+    candidates = []
+    for count in range(1, MAX_MOVES + 1):
+        for group in combinations(moves, count):
+            add = {m.add for m in group if m.add}
+            remove = {m.remove for m in group if m.remove}
+            withhold = {m.withhold for m in group if m.withhold}
+            if len(add) + len(withhold) < count or len(remove) < sum(m.remove is not None for m in group):
+                continue  # two moves touch the same player, so it's really a smaller change
+            yours, theirs = (sent_keys - remove) | add, asked_keys - withhold
+            their_net = net(to_them, yours, theirs)
+            your_net = net(to_you, theirs, yours)
+            if their_net >= ACCEPT_MARGIN and your_net >= -MOST_YOU_MIGHT_OVERPAY:
+                candidates.append((count, -your_net, sorted(yours), sorted(theirs), their_net))
+
+    # Best first, so we can stop at the first one the league allows.
+    for _, minus_your_net, yours, theirs, their_net in sorted(candidates):
+        new = Offer(
+            you_send=[assets[k] for k in yours if k[0] == "player"],
+            they_send=[assets[k] for k in theirs if k[0] == "player"],
+            your_picks=[assets[k] for k in yours if k[0] == "pick"],
+            their_picks=[assets[k] for k in theirs if k[0] == "pick"],
+        )
+        if (
+            trade_problems(you, new.you_send, them, new.they_send)
+            or stepien_problem(you.abbreviation, list(league_picks), new.your_picks, new.their_picks)
+            or stepien_problem(them.abbreviation, list(league_picks), new.their_picks, new.your_picks)
+        ):
+            continue
+        return Counter(
+            offer=new,
+            your_net=-minus_your_net,
+            their_net=their_net,
+            you_add=[assets[k] for k in yours if k not in sent_keys],
+            you_keep=[a for a in sent if _key(a) not in yours],
+            they_keep=[a for a in asked if _key(a) not in theirs],
+        )
+    return None

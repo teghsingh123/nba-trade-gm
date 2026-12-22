@@ -121,6 +121,17 @@ export type TradeResult = {
   team_b: TeamVerdict
   gm_message: string
   gm_source: "ai" | "fallback"
+  counter: Counteroffer | null // null = they said yes, or no small change would fix it
+}
+
+// The whole trade they'd accept instead, not just the changes.
+export type Counteroffer = {
+  team_a_sends: IdeaPlayer[]
+  team_b_sends: IdeaPlayer[]
+  team_a_picks: DraftPick[]
+  team_b_picks: DraftPick[]
+  team_a_net: number
+  team_b_net: number
 }
 
 // Where the API lives. In development that's uvicorn on port 8000; when you

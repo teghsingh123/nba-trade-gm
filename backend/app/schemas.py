@@ -117,8 +117,20 @@ class TeamVerdictOut(BaseModel):
     accepts: bool
 
 
+class CounterOut(BaseModel):
+    """The trade their GM would accept instead: everything both sides send, not just the changes."""
+
+    team_a_sends: list[IdeaPlayerOut]
+    team_b_sends: list[IdeaPlayerOut]
+    team_a_picks: list[PickOut]
+    team_b_picks: list[PickOut]
+    team_a_net: int
+    team_b_net: int
+
+
 class TradeResult(BaseModel):
     team_a: TeamVerdictOut
     team_b: TeamVerdictOut
     gm_message: str
     gm_source: Literal["ai", "fallback"]
+    counter: CounterOut | None  # None = they said yes, or no small change would fix it

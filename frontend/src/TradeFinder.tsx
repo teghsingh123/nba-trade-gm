@@ -11,8 +11,8 @@
 //  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
 
 import { useState } from "react"
-import { findTrades, type DraftPick, type FinderResult, type IdeaPlayer, type Team } from "./api"
-import { formatSalary, formatValue } from "./format"
+import { findTrades, type FinderResult, type Team } from "./api"
+import { formatAssets, formatSalary, formatValue } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 import { useRoster } from "./useRoster"
 
@@ -224,8 +224,8 @@ function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; on
                             // the ids together are unique to each trade, so they make a good key
                             <tr key={[...mySends, "for", ...theirSends].join("-")}>
                                 <td>{idea.other_team}</td>
-                                <td>{names(idea.you_send, idea.you_send_picks)}</td>
-                                <td>{names(idea.you_get, idea.you_get_picks)}</td>
+                                <td>{formatAssets(idea.you_send, idea.you_send_picks)}</td>
+                                <td>{formatAssets(idea.you_get, idea.you_get_picks)}</td>
                                 <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
                                 <td>{formatValue(idea.their_net)}</td>
                                 <td>
@@ -246,6 +246,3 @@ function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; on
     )
 }
 
-function names(players: IdeaPlayer[], picks: DraftPick[]): string {
-    return [...players.map((p) => `${p.name} (${formatSalary(p.salary_this_season)})`), ...picks.map((p) => p.name)].join(", ")
-}

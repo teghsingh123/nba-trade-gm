@@ -1,6 +1,6 @@
 // Small helpers for showing values as text, shared by several screens.
 
-import type { Injury } from "./api"
+import type { DraftPick, IdeaPlayer, Injury } from "./api"
 
 /** 62_587_158 -> "$62.6M". null (no contract) -> "-". */
 export function formatSalary(salary: number | null): string {
@@ -20,4 +20,10 @@ export function formatValue(value: number): string {
 /** "Torn ACL (major)". A minor injury shows just its name, because it leaves no after-effects. */
 export function formatInjury(injury: Injury): string {
     return injury.severity === "minor" ? injury.injury_type : `${injury.injury_type} (${injury.severity})`
+}
+
+/** One side of a trade: "Moses Moody ($12.5M), GSW 2029 first-round pick", or "-" if it sends nothing. */
+export function formatAssets(players: IdeaPlayer[], picks: DraftPick[]): string {
+    const names = [...players.map((p) => `${p.name} (${formatSalary(p.salary_this_season)})`), ...picks.map((p) => p.name)]
+    return names.join(", ") || "-"
 }

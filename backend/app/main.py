@@ -19,6 +19,7 @@ from app.db import SessionLocal
 from app.models import Injury, Player, PlayerSeasonStats, Team
 from app.player_data import load_picks, load_players, load_teams
 from app.schemas import (
+    CounterOut,
     FinderRequest,
     FinderResult,
     FreeAgentOut,
@@ -34,6 +35,7 @@ from app.schemas import (
     TeamVerdictOut,
     TradeResult,  
 )
+from app.valuation.counter import Offer, find_counter
 from app.valuation.finder import get_player, pick_packages, shop_player
 from app.valuation.injury_severity import severity_of
 from app.valuation.picks import PickInputs, stepien_problem
@@ -150,6 +152,13 @@ def team_picks(abbreviation: str, session: Session = Depends(get_session)):
         raise HTTPException(status_code=404, detail=f"Unknown team: {abbreviation}")
     picks = load_picks(session, load_players(session, date.today()), teams)
     return [to_pick_out(p) for p in picks.values() if p.owner_team_id == team_id]
+
+
+def to_players_out(group: list[PlayerInputs]) -> list[IdeaPlayerOut]:
+    return [
+        IdeaPlayerOut(nba_player_id=p.nba_player_id, name=p.name, salary_this_season=p.salaries.get(CURRENT_SEASON))
+        for p in group
+    ]
 
 
 def plain_text(text: str) -> str:
@@ -279,19 +288,13 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
         mine, theirs = packages_with(player.nba_team_id)
         ideas = get_player(teams[my_id], offerable, other, player, request.max_players, today, mine, theirs)
 
-    def to_out(group: list[PlayerInputs]) -> list[IdeaPlayerOut]:
-        return [
-            IdeaPlayerOut(nba_player_id=p.nba_player_id, name=p.name, salary_this_season=p.salaries.get(CURRENT_SEASON))
-            for p in group
-        ]
-
     return FinderResult(
         total=len(ideas),
         ideas=[
             TradeIdeaOut(
                 other_team=idea.other_team,
-                you_send=to_out(idea.you_send),
-                you_get=to_out(idea.you_get),
+                you_send=to_players_out(idea.you_send),
+                you_get=to_players_out(idea.you_get),
                 you_send_picks=[to_pick_out(p) for p in idea.you_send_picks],
                 you_get_picks=[to_pick_out(p) for p in idea.you_get_picks],
                 your_net=round(idea.your_net),
@@ -400,11 +403,27 @@ def create_trade_request(trade: TradeRequest, session: Session = Depends(get_ses
 
     verdict_a, verdict_b = judge_trade(team_a, a_sends, team_b, b_sends, today, a_picks, b_picks)
     
-    reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today)
+    # They said no: is there a small change that would make it a yes?
+    counter = None
+    if not verdict_b.accepts:
+        roster_a = [p for p in players.values() if p.nba_team_id == a_id]
+        free_picks_a = [p for p in league_picks if p.owner_team_id == a_id and p.tradable]
+        offer = Offer(a_sends, b_sends, a_picks, b_picks)
+        counter = find_counter(team_a, roster_a, team_b, offer, league_picks, free_picks_a, today)
+
+    reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter)
 
     return TradeResult(
         team_a=to_out(verdict_a),
         team_b=to_out(verdict_b),
         gm_message=reply.message,
         gm_source=reply.source,
+        counter=CounterOut(
+            team_a_sends=to_players_out(counter.offer.you_send),
+            team_b_sends=to_players_out(counter.offer.they_send),
+            team_a_picks=[to_pick_out(p) for p in counter.offer.your_picks],
+            team_b_picks=[to_pick_out(p) for p in counter.offer.their_picks],
+            team_a_net=round(counter.your_net),
+            team_b_net=round(counter.their_net),
+        ) if counter else None,
     )

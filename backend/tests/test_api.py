@@ -297,6 +297,30 @@ def test_giving_away_a_star_for_nothing_is_declined(client):
     assert okc["accepts"] is False
 
 
+def test_their_counteroffer_is_a_trade_they_accept(client):
+    """CHI offers Patrick Williams for nothing. MEM wants something extra; give them exactly that."""
+    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "MEM", [])).json()
+    counter = body["counter"]
+    assert counter is not None
+    assert body["gm_message"].endswith("we have a deal.")
+
+    again = trade("CHI", ids_of(counter["team_a_sends"]), "MEM", ids_of(counter["team_b_sends"]))
+    again["team_a_picks"] = [p["pick_id"] for p in counter["team_a_picks"]]
+    again["team_b_picks"] = [p["pick_id"] for p in counter["team_b_picks"]]
+    answer = client.post("/trades", json=again).json()
+    assert answer["team_b"]["accepts"] is True
+    assert answer["counter"] is None  # nothing left to ask for
+    assert (answer["team_a"]["net"], answer["team_b"]["net"]) == (counter["team_a_net"], counter["team_b_net"])
+
+
+def test_no_counter_for_a_hopeless_offer(client):
+    """Nothing small makes Josh Giddey and Tre Jones a fair price for Shai Gilgeous-Alexander."""
+    giddey, jones, shai = (ids_of(search(client, name=n))[0] for n in ("giddey", "tre jones", "gilgeous-alexander"))
+    body = client.post("/trades", json=trade("CHI", [giddey, jones], "OKC", [shai])).json()
+    assert body["team_b"]["accepts"] is False
+    assert body["counter"] is None
+
+
 def test_team_b_gm_replies_with_fallback(client):
     """Only team B has an AI GM; with no key its reply comes from the template."""
     body = client.post("/trades", json=trade("CHI", [WILLIAMS], "MEM", [])).json()

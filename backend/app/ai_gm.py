@@ -1,8 +1,8 @@
 """The AI GM: the other team's GM explains its answer to a trade, in plain English.
 
 Who decides what:
-  - The value model (app/valuation/) DECIDES: accept or decline. It's plain
-    Python, so it's fast, free, testable, and gives the same answer every time.
+  - The value model (app/valuation/) DECIDES: accept or decline, and what to ask
+    for instead (counter.py). It's plain Python, so it's fast, free, testable, and gives the same answer every time.
   - Claude EXPLAINS that decision, like a real GM talking to the other GM. It
     gets the verdict's numbers up front, and a TOOL it can call to look up any
     player in the trade (age, contract, injury...) when it wants a reason.
@@ -27,6 +27,8 @@ import anthropic
 from anthropic import beta_tool
 
 from app.config import settings
+from app.valuation.counter import Counter
+from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
 from app.valuation.trade import ACCEPT_MARGIN, PlayerValue, TeamVerdict
@@ -45,6 +47,10 @@ on a phone call: confident, friendly, a bit of personality, no jargon.
 Your front office has already run the numbers and the decision is final. You \
 will be told whether you ACCEPT or DECLINE. Never change it or hint that you \
 might.
+
+If you decline and there is a counteroffer, end by proposing exactly that change, by \
+name, as your own idea. If there is none, don't ask for anything else or suggest \
+another deal.
 
 Explain the decision in 2 to 4 sentences. Give the real reason: which player \
 you value and why (age, contract, injury, timeline for your team's direction). \
@@ -79,18 +85,19 @@ def gm_reply(
     verdict: TeamVerdict,
     players_in_trade: list[PlayerInputs],
     today: date,
+    counter: Counter | None = None,
 ) -> GMReply:
     """The GM's answer to a trade: Claude's explanation, or the template if Claude fails."""
     if not settings.ai_gm_enabled:
-        return GMReply(fallback_explanation(verdict), "fallback")
+        return GMReply(fallback_reply(verdict, counter), "fallback")
     try:
-        return GMReply(_ask_claude(gm_team, verdict, players_in_trade, today), "ai")
+        return GMReply(_ask_claude(gm_team, verdict, players_in_trade, today, counter), "ai")
     # AnthropicError is the parent of every SDK error: API errors (network,
     # rate limits, no credit) and CredentialsError (not signed in, no key).
     except (anthropic.AnthropicError, AIGMError) as e:
         # Log the reason for us, but the visitor just gets the template answer.
         log.warning("AI GM unavailable, using fallback: %s", e)
-        return GMReply(fallback_explanation(verdict), "fallback")
+        return GMReply(fallback_reply(verdict, counter), "fallback")
 
 
 class AIGMError(Exception):
@@ -102,7 +109,11 @@ def _ask_claude(
     verdict: TeamVerdict,
     players_in_trade: list[PlayerInputs],
     today: date,
+    counter: Counter | None,
 ) -> str:
+    # Claude may also look up the players the counteroffer brings in.
+    added = [a for a in counter.you_add if isinstance(a, PlayerInputs)] if counter else []
+    players_in_trade = players_in_trade + added
     players = {p.nba_player_id: p for p in players_in_trade}
 
     # The tool is defined INSIDE this function so it can see `players`, `gm_team`
@@ -145,7 +156,7 @@ def _ask_claude(
         system=SYSTEM_PROMPT,
         tools=[get_player_profile],
         max_iterations=MAX_TOOL_ROUNDS,
-        messages=[{"role": "user", "content": _trade_brief(gm_team, verdict, players_in_trade)}],
+        messages=[{"role": "user", "content": _trade_brief(gm_team, verdict, players_in_trade, counter)}],
     )
     final = runner.until_done()  # runs the whole loop: Claude -> tool -> Claude -> ... -> answer
 
@@ -157,7 +168,9 @@ def _ask_claude(
     return text
 
 
-def _trade_brief(gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: list[PlayerInputs]) -> str:
+def _trade_brief(
+    gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: list[PlayerInputs], counter: Counter | None = None
+) -> str:
     """The first message Claude sees: who it is, the trade, and the decision."""
     ids = {p.name: p.nba_player_id for p in players_in_trade}
 
@@ -177,6 +190,16 @@ def _trade_brief(gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: l
         "net_value_to_you": round(verdict.net),
         "minimum_net_to_accept": ACCEPT_MARGIN,
     }
+    if counter:
+        # Only the changes: everything else in the offer stays the same.
+        brief["counteroffer"] = {
+            "they_add": [
+                {"name": a.name, "nba_player_id": a.nba_player_id} if isinstance(a, PlayerInputs) else {"name": a.name}
+                for a in counter.you_add
+            ],
+            "they_no_longer_send": [a.name for a in counter.you_keep],
+            "you_no_longer_send": [a.name for a in counter.they_keep],
+        }
     return "Here is the proposed trade and your front office's verdict:\n" + json.dumps(brief, indent=2)
 
 
@@ -221,17 +244,48 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
     }
 
 
+def format_names(names: list[str]) -> str:
+    if len(names) > 2:
+        return f"{', '.join(names[:-1])}, and {names[-1]}"
+
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+
+    return names[0] if names else ""
+
+
+def counter_sentence(counter: Counter) -> str:
+    """The counteroffer in one plain sentence, for when Claude isn't available.
+
+    Examples:
+        "If you add the GSW 2029 first-round pick, we have a deal."
+        "If you send Moses Moody instead of Al Horford, we have a deal."
+        "If you let us keep Micah Potter, we have a deal."
+    """
+
+    def names(assets: list[PlayerInputs | PickInputs]) -> str:
+        return format_names([f"the {a.name}" if isinstance(a, PickInputs) else a.name for a in assets])
+
+    changes = []
+    if counter.you_add:
+        added = names(counter.you_add)
+        if counter.you_keep:
+            changes.append(f"send {added} instead of {names(counter.you_keep)}")
+        else:
+            changes.append(f"add {added}")
+    if counter.they_keep:
+        changes.append(f"let us keep {names(counter.they_keep)}")
+    return f"If you {' and '.join(changes)}, we have a deal."
+
+
+def fallback_reply(verdict: TeamVerdict, counter: Counter | None) -> str:
+    """The template answer, plus the counteroffer if there is one."""
+    answer = fallback_explanation(verdict)
+    return f"{answer} {counter_sentence(counter)}" if counter else answer
+
+
 def fallback_explanation(verdict: TeamVerdict) -> str:
     """The GM's answer without Claude: a plain sentence or two built from the verdict's numbers."""
-
-    def format_names(names: list[str]) -> str:
-        if len(names) > 2:
-            return f"{', '.join(names[:-1])}, and {names[-1]}"
-        
-        if len(names) == 2:
-            return f"{names[0]} and {names[1]}"
-        
-        return names[0] if names else ""
 
     gets_formatted = format_names([player.name for player in verdict.gets])
     gives_formatted = format_names([player.name for player in verdict.gives])

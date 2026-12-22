@@ -62,6 +62,8 @@ Things the first version gets wrong, to fix later:
   strength and the new 2027 lottery odds, but rank all 30 teams together instead of
   working out each conference's play-in. Rules after 2029 aren't decided, so the
   same odds are assumed.
+- **Counteroffers are small.** The other GM changes at most two things about your
+  offer (`backend/app/valuation/counter.py`); it never proposes a new trade.
 - **Draft pick prices are judgment.** Simple "best of / worst of" picks can be
   traded, but picks with protections or more complicated conditions (about a
   quarter of them) can't.
