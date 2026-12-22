@@ -1,5 +1,6 @@
 # Secrets
 .env
+.claude/
 
 # Python
 .venv/
