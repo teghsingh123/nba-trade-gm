@@ -4,10 +4,21 @@ Build NBA trades between real teams (injured players allowed) and get a decision
 from an AI general manager: accept, decline, or counter, with a plain-English
 explanation.
 
-- **Value model** (plain Python): consistent trade values from stats, age,
-  contract, injury, and team context (contending vs rebuilding).
-- **AI GM** (Claude with tool use): uses the value model as a tool, weighs the
-  team's goals, and explains its decision.
+- **The value model decides** (plain Python). It prices every player and draft pick
+  for each team from stats, age, contract, injury and the team's direction
+  (contending, rebuilding...), so the same trade always gets the same answer.
+- **Claude explains.** The AI GM gets the decision, looks up players with a tool, and
+  answers like a real GM. Without an API key, a plain template answers instead.
+
+## What it does
+
+- **Propose a trade** of players and draft picks. Illegal trades are blocked by the
+  salary cap, salary matching and Stepien rules.
+- **Counteroffers:** when the other GM says no, it asks for a small change that would
+  make it a yes, if there is one.
+- **Trade Finder:** trades the other team would accept, for a player you want or one
+  you're shopping.
+- **Player Finder, free agents and league pages** to browse all 30 teams.
 
 ## Stack
 
@@ -24,8 +35,49 @@ docker compose up -d            # start Postgres
 cd backend
 uv sync                         # install Python packages
 uv run alembic upgrade head     # create/update the database tables
-uv run python -m scripts.check_db
 ```
+
+Load the data, still in `backend`. The order matters, and stats run twice so that free
+agents get theirs. The first run downloads a lot from the NBA's site, so it's slow:
+
+```powershell
+uv run python -m scripts.load_teams
+uv run python -m scripts.load_players
+uv run python -m scripts.load_contracts
+uv run python -m scripts.load_stats
+uv run python -m scripts.load_free_agents
+uv run python -m scripts.load_stats
+uv run python -m scripts.load_standings
+uv run python -m scripts.load_picks
+uv run python -m scripts.load_injuries
+```
+
+Start the API (in `backend`):
+
+```powershell
+uv run uvicorn app.main:app --reload
+```
+
+Start the site (in `frontend`, in a second terminal), then open http://localhost:5173:
+
+```powershell
+npm install
+npm run dev
+```
+
+For the AI GM's own words, put an `ANTHROPIC_API_KEY` in `.env`. Each proposed trade
+then makes a small paid call to Claude.
+
+## Tests
+
+In `backend`:
+
+```powershell
+uv run pytest
+```
+
+They never call Claude. The API tests use the real database, and skip themselves if it
+isn't running.
 
 ## Data sources & credits
 
@@ -42,18 +94,15 @@ uv run python -m scripts.check_db
   refresh with `uv run python -m scripts.load_injuries` from `backend`
 - **Team directions:** my own judgment, in `data/team_directions.csv`
 
-## Status
+## Next
 
-- [x] Step 1: database tables (teams, players, contracts, injuries)
-- [x] Step 2: load rosters, contracts, injuries, stats
-- [ ] Step 3: first value formula (player value and team lens done)
-- [ ] Step 4: `POST /trades` endpoint
-- [ ] Step 5: React trade builder page
-- [ ] Step 6: tests + deploy
+- [ ] Run the tests on every push (GitHub Actions)
+- [ ] Limit AI GM calls per visitor, then deploy
+- [ ] Backtest the value model against real past trades
 
 ## Known limits of the value model
 
-Things the first version gets wrong, to fix later:
+Things it gets wrong or leaves out:
 
 - **Defense is only partly measured.** The rating uses deflections, shot defense
   and on/off numbers, picked by how well they predicted the next season. On/off
