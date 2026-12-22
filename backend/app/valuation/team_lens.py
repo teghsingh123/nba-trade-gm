@@ -13,7 +13,8 @@ skill, injuries and contract); teams differ in which seasons they care about:
   the team's plans. Every team counts it at SALARY_WEIGHT, and a
   cutting_salary team counts it extra.
 - A star_hunting team pays a bit extra for stars.
-- A star is still worth something after his contract ends (see keep_value).
+- A star is still worth something after his contract ends (see keep_value), and
+  so is a player coming off his rookie deal (see restricted_value).
 """
 
 from dataclasses import dataclass
@@ -55,6 +56,17 @@ MAX_SALARY = 58_000_000  # about 35% of the 2026-27 cap; grows with the cap
 KEEP_CHANCE = 0.6  # how likely the team is to keep him, or get his value back in a trade
 
 
+# When a first-round pick's rookie deal ends, he's a restricted free agent: his team
+# can match any offer, so it usually keeps him. Without this, Orlando gave up Anthony
+# Black (23, a starter) for Scotty Pippen Jr. and a second-round pick.
+# He gets a raise, so most of his play is paid for. The 20% left over is judgment.
+RESTRICTED_SHARE = 0.2
+RESTRICTED_SEASONS = 4  # a usual second contract
+# His max is lower than a veteran's: usually 25% of the cap, not 35%. So a young star is
+# a bigger bargain on his second contract than an older star is on his next one.
+ROOKIE_MAX_SALARY = 41_000_000
+
+
 @dataclass
 class TeamProfile:
     """What the lens needs to know about a team (plain data, no database)."""
@@ -93,6 +105,20 @@ def keep_value(on_court: float, years_ahead: int) -> float:
     return KEEP_CHANCE * max(on_court - max_salary, 0.0)
 
 
+def restricted_value(on_court: float, years_ahead: int) -> float:
+    """What a season after a ROOKIE deal is worth, before the season weight.
+
+    Up to the max he can be paid, a small share of his play is left over. Play above
+    the max can't be paid for, so it counts like any star's (see keep_value).
+
+    Examples, 3 years ahead, when his max salary is about $50M:
+        starter worth $15M a season -> 0.2 * 15M = +$3M
+        star worth $70M a season    -> 0.2 * 50M + 0.6 * (70M - 50M) = +$22M
+    """
+    max_salary = ROOKIE_MAX_SALARY * CAP_GROWTH**years_ahead
+    return RESTRICTED_SHARE * min(on_court, max_salary) + KEEP_CHANCE * max(on_court - max_salary, 0.0)
+
+
 def value_to_team(
     skills: list[float],
     availability: list[float],
@@ -100,11 +126,13 @@ def value_to_team(
     today: date,
     team: TeamProfile,
     minutes_share: float = 1.0,
+    restricted: bool = False,
 ) -> float:
     """A player's total value to one team, in dollars (the formula at the top).
 
     skills and availability are lists starting at CURRENT_SEASON; salaries is
-    {season: salary}. Seasons after the contract only count for stars (keep_value).
+    {season: salary}. Seasons after the contract only count for stars (keep_value)
+    and, if restricted, for players coming off a rookie deal (restricted_value).
     A player with no contract at all is worth 0.
 
     Example, today = Oct 1 (before the season, so fraction left = 1.0),
@@ -124,7 +152,9 @@ def value_to_team(
         on_court = team_on_court_value(skill, available, team, minutes_share, i)
 
         if season > last_season:
-            total = total + weight * keep_value(on_court, i)
+            on_second_contract = restricted and season <= last_season + RESTRICTED_SEASONS
+            after = restricted_value(on_court, i) if on_second_contract else keep_value(on_court, i)
+            total = total + weight * after
             continue
         if season not in salaries:
             continue
@@ -186,7 +216,7 @@ def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
 
     def value_for(t: TeamProfile) -> float:
         return value_to_team(
-            player.skills, can_count_on, player.salaries, today, t, player.minutes_share
+            player.skills, can_count_on, player.salaries, today, t, player.minutes_share, player.restricted
         )
 
     own = value_for(team)

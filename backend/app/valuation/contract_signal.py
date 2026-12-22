@@ -55,6 +55,17 @@ def on_rookie_deal(draft_year: int | None) -> bool:
     return draft_year is not None and CURRENT_SEASON - draft_year < ROOKIE_DEAL_SEASONS
 
 
+def will_be_restricted(draft_year: int | None, draft_pick: int | None, salaries: dict[int, int]) -> bool:
+    """Is he a first-round pick whose last season under contract is his rookie deal's last?
+
+    One who already signed an extension has later seasons, so he doesn't count.
+    Example: drafted in 2023, so his rookie deal ends with 2026-27.
+    """
+    if draft_year is None or draft_pick is None or draft_pick > 30 or not salaries:
+        return False
+    return max(salaries) == draft_year + ROOKIE_DEAL_SEASONS - 1
+
+
 def limited_role(minutes_share: float) -> float:
     """1.0 = 18 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
     minutes = minutes_share * STARTER_MINUTES

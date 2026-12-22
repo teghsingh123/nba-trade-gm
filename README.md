@@ -124,9 +124,10 @@ Things it gets wrong or leaves out:
   are worth now, which is only 60 players. Simple "best of / worst of" picks can be
   traded, but picks with protections or more complicated conditions (about a
   quarter of them) can't.
-- **After a contract ends, only stars keep value.** A team is assumed to have a
-  60% chance of keeping its own star. Restricted free agency (which lets teams
-  keep players coming off rookie deals) isn't modeled.
+- **After a contract ends, only stars and rookie-deal players keep value.** A team is
+  assumed to have a 60% chance of keeping its own star. First-round picks become
+  restricted free agents, so 20% of their play over the next four seasons counts.
+  The 20% is judgment, and second-round picks aren't covered.
 - **Salary rules are simplified.** Trades must pass the cap, matching and apron
   rules (`backend/app/valuation/salary_rules.py`), but not minimum-salary
   exceptions, saved trade exceptions, hard caps or roster limits.

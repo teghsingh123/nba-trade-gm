@@ -64,11 +64,11 @@ def test_finishing_in_the_bottom_three_is_worse_than_just_above_it():
 
 def test_one_place_in_the_standings_barely_moves_a_price():
     prices = [first(2027, position) for position in range(1, 31)]
-    assert max(abs(a - b) for a, b in zip(prices, prices[1:])) < 5 * M
+    assert max(abs(a - b) for a, b in zip(prices, prices[1:])) < 6 * M
 
 
 def test_average_first_costs_about_what_rookies_are_worth():
-    assert sum(slot_value(s, 1) for s in range(1, 31)) / 30 == pytest.approx(22 * M, abs=2 * M)
+    assert sum(slot_value(s, 1) for s in range(1, 31)) / 30 == pytest.approx(28 * M, abs=2 * M)
 
 
 def test_teams_barred_from_the_top_spots_have_a_cheaper_pick():

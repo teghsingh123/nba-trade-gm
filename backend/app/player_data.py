@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
-from app.valuation.contract_signal import on_rookie_deal, skill_with_contract
+from app.valuation.contract_signal import on_rookie_deal, skill_with_contract, will_be_restricted
 from app.valuation.draft_signal import starting_guess, starting_role
 from app.valuation.injury_severity import CurrentInjury, after_effects
 from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
@@ -85,6 +85,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             availability=availability,
             salaries=salaries[p.nba_player_id],
             minutes_share=role,
+            restricted=will_be_restricted(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             injury=injury,
         )
     return result

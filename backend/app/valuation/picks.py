@@ -10,8 +10,9 @@ decide its price:
     average one.
 
 The dollar numbers are set so that a pick costs about what the rookies it turns into
-are worth. The first-rounders of 2025 and 2026 average about $23M each in our own
-player values, counting the ones worth nothing as 0; the average first here is $22M.
+are worth. The first-rounders of 2025 and 2026 average about $29M each in trade value
+(RESALE_SHARE of what a typical buyer would pay), counting the ones worth nothing as 0.
+The average first here is $28M.
 """
 
 import math
@@ -86,11 +87,11 @@ class PickInputs:
 def slot_value(slot: int, round: int) -> float:
     """What the pick at this place in its round (1 to 30) is worth, in dollars.
 
-    First round:  #1 $100M, #5 $48M, #10 $21M, #20 $7M, #30 $5M
+    First round:  #1 $125M, #5 $59M, #10 $26M, #20 $9M, #30 $6M
     Second round: #1 (31st overall) $5M, down to $1M
     """
     if round == 1:
-        return (5 + 95 * math.exp(-(slot - 1) / 5)) * M
+        return (6 + 119 * math.exp(-(slot - 1) / 5)) * M
     return (5 - 4 * (slot - 1) / (TEAMS - 1)) * M
 
 
@@ -177,8 +178,8 @@ def ranked_chances(picks: Sequence[list[float]], rank: int) -> list[float]:
 def expected_value(chances: list[float], round: int) -> float:
     """A pick's price before any team's own preferences: each spot's value times its chance.
 
-    Examples (first round): worst team's 2027 pick -> $33M, 5th-worst -> $37M (more lottery
-    balls), best team's -> $9M. By 2033 all three are $21M to $24M.
+    Examples (first round): worst team's 2027 pick -> $42M, 5th-worst -> $46M (more lottery
+    balls), best team's -> $11M. By 2033 all three are $26M to $30M.
     """
     return sum(chance * slot_value(spot, round) for spot, chance in enumerate(chances, start=1))
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.valuation.contract_signal import on_rookie_deal, skill_paid_for, skill_with_contract
+from app.valuation.contract_signal import on_rookie_deal, skill_paid_for, skill_with_contract, will_be_restricted
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import on_court_value
 
@@ -69,3 +69,18 @@ def test_rookie_deals_last_four_seasons():
     assert on_rookie_deal(CURRENT_SEASON - 3)
     assert not on_rookie_deal(CURRENT_SEASON - 4)
     assert not on_rookie_deal(None)  # undrafted
+
+
+@pytest.mark.parametrize(
+    "draft_year, draft_pick, seasons, expected",
+    [
+        (2023, 6, 1, True),  # his fourth and last rookie season
+        (2026, 6, 4, True),
+        (2023, 6, 5, False),  # already signed an extension
+        (2023, 45, 1, False),  # second-round picks don't get the four-year rookie deal
+        (None, None, 1, False),  # undrafted
+        (2023, 6, 0, False),  # no contract
+    ],
+)
+def test_only_first_rounders_on_their_rookie_deal_will_be_restricted(draft_year, draft_pick, seasons, expected):
+    assert will_be_restricted(draft_year, draft_pick, deal(*[10] * seasons)) is expected

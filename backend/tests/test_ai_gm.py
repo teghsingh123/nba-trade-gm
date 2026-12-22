@@ -123,6 +123,7 @@ def test_profile_stops_when_contract_ends():
     profile = player_profile(make_player([30 * M, 30 * M]), TEAM, TODAY)
     assert [s["season"] for s in profile["seasons"]] == [CURRENT_SEASON, CURRENT_SEASON + 1]
     assert profile["contract_years_left"] == 2
+    assert profile["restricted_free_agent_after"] is False
 
 
 def test_profile_is_readable():

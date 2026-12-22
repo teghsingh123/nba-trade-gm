@@ -6,7 +6,7 @@ import pytest
 
 from app.models import TeamDirection
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, certainty, keep_value, player_value, value_to_team
+from app.valuation.team_lens import TeamProfile, certainty, keep_value, player_value, restricted_value, value_to_team
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -105,3 +105,28 @@ def test_same_long_contract_is_worth_less_on_an_older_player():
     team = TeamProfile("AAA", TeamDirection.CONTENDING)
     today = date(2026, 10, 1)
     assert player_value(star(30), team, today) < player_value(star(24), team, today)
+
+
+def test_player_coming_off_a_rookie_deal_keeps_some_value():
+    # Same young starter on the same expiring contract. Only one team can match offers for him.
+    def starter(restricted: bool) -> PlayerInputs:
+        return PlayerInputs(1, "Young", 1, 23, [0.11] * 6, [0.77] * 6, {2026: 10 * M}, 0.8, restricted)
+
+    team = TeamProfile("AAA", TeamDirection.BUYING)
+    assert player_value(starter(True), team, PRESEASON) > player_value(starter(False), team, PRESEASON) + 5 * M
+
+
+def test_young_star_is_a_bigger_bargain_because_his_max_is_lower():
+    assert restricted_value(20 * M, 0) == pytest.approx(4 * M)  # a starter: just the 20% share
+    assert restricted_value(61 * M, 0) == pytest.approx(0.2 * 41 * M + 0.6 * 20 * M)
+    assert restricted_value(61 * M, 0) > keep_value(61 * M, 0)
+
+
+def test_restricted_seasons_stop_after_a_second_contract():
+    # Contract ends in 2026, so 2027 to 2030 count and 2031 doesn't.
+    def value(seasons: int) -> float:
+        team = TeamProfile("AAA", TeamDirection.BUYING)
+        return value_to_team([0.11] * seasons, [0.77] * seasons, {2026: 10 * M}, PRESEASON, team, 0.8, True)
+
+    assert value(5) > value(4)
+    assert value(6) == pytest.approx(value(5))

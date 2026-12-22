@@ -239,6 +239,7 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "name": player.name,
         "age": player.age,
         "contract_years_left": len(player.salaries),
+        "restricted_free_agent_after": player.restricted,  # his team can match any offer
         "injury": {
             "type": player.injury.injury_type,
             "severity": player.injury.severity.value,
