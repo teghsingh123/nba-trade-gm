@@ -27,7 +27,7 @@ from app.valuation.draft_lottery import (
     second_round_chances,
 )
 from app.valuation.skill import CURRENT_SEASON
-from app.valuation.team_lens import SEASON_WEIGHTS, TeamProfile
+from app.valuation.team_lens import RESALE_SHARE, SEASON_WEIGHTS, TeamProfile
 
 M = 1_000_000
 NEXT_DRAFT = CURRENT_SEASON + 1  # the 2026-27 season ends with the 2027 draft
@@ -183,23 +183,18 @@ def expected_value(chances: list[float], round: int) -> float:
     return sum(chance * slot_value(spot, round) for spot, chance in enumerate(chances, start=1))
 
 
-# The share of a pick's price that even an all-in team counts. Lower than a player's
-# RESALE_SHARE (team_lens.py) because teams trying to win now do sell picks cheaply.
-PICK_RESALE_SHARE = 0.7
-
-
 def pick_value(pick: PickInputs, team: TeamProfile) -> float:
     """What a pick is worth to THIS team.
 
     Rookies need time, so a pick helps most in years two to four after the draft.
     We average the team's season weights over those years: a rebuilding team counts
     a pick almost in full, an all-in team much less. Like a player, it's never worth
-    less than PICK_RESALE_SHARE of its price, because the team can always trade it.
+    less than RESALE_SHARE of its price, because the team can always trade it.
     """
     weights = SEASON_WEIGHTS[team.direction]
     first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
     good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
-    return pick.market_value * max(mean(good_years), PICK_RESALE_SHARE)
+    return pick.market_value * max(mean(good_years), RESALE_SHARE)
 
 
 def stepien_problem(

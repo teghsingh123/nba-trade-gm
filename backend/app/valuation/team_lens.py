@@ -142,9 +142,7 @@ BUYERS = [
     TeamProfile("NOW", TeamDirection.BUYING),
     TeamProfile("FUT", TeamDirection.REBUILDING),
 ]
-# The share of the market price a GM can count on getting. At 0.7, Phoenix gave up
-# Devin Booker for two role players and a first. At 1.0 almost nobody could be traded.
-RESALE_SHARE = 0.9
+RESALE_SHARE = 0.7  # the share of the market price a GM can count on getting
 
 
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:

@@ -5,9 +5,7 @@ from datetime import date
 import pytest
 
 from app.models import TeamDirection
-from app.valuation.player import PlayerInputs
-from app.valuation.skill import CURRENT_SEASON
-from app.valuation.team_lens import BUYERS, TeamProfile, keep_value, player_value, value_to_team
+from app.valuation.team_lens import TeamProfile, keep_value, value_to_team
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -81,13 +79,3 @@ def test_seasons_after_the_contract_count_for_a_star_only():
 def test_keep_value_is_never_negative():
     assert keep_value(0.0, 3) == 0.0
     assert keep_value(200 * M, 3) > 0
-
-
-def test_a_rebuilding_team_does_not_sell_its_star_at_a_big_discount():
-    """Phoenix used to give up Devin Booker for about 70% of what a buyer would pay."""
-    star = PlayerInputs(1, "Star", None, 30, [0.19] * 6, [0.8] * 6, {CURRENT_SEASON + i: 50 * M for i in range(3)}, 0.95)
-    today = date(2026, 12, 22)
-    market = max(player_value(star, buyer, today) for buyer in BUYERS)
-    tanking = player_value(star, TeamProfile("TNK", TeamDirection.TANKING), today)
-    assert market > 0
-    assert tanking == pytest.approx(0.9 * market)

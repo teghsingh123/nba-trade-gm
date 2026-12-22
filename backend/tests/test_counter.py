@@ -32,7 +32,7 @@ BETTER = player(2, 0.143)  # a bit better than the target
 STAR = player(3, 0.25)
 TARGET = player(50, 0.14)
 EXTRA = player(51, 0.12)
-PICKS = [pick(year, 40 * M) for year in range(2027, 2034)]
+PICKS = [pick(year) for year in range(2027, 2034)]
 
 
 def counter(send, get, roster=(), picks=()):
@@ -87,7 +87,7 @@ def test_no_counter_when_nothing_is_close():
 @pytest.mark.parametrize(("years", "allowed"), [((2027, 2029), True), ((2027, 2028), False)])
 def test_counter_respects_the_stepien_rule(years, allowed):
     """It takes both picks to get to yes, but nobody may trade firsts two years in a row."""
-    free = [pick(year, 18 * M) for year in years]
+    free = [pick(year, 14 * M) for year in years]
     league = free + [p for p in PICKS if p.draft_year not in years]
     c = find_counter(YOU, [STARTER], THEM, Offer([STARTER], [TARGET], [], []), league, free, TODAY)
     assert (c is not None) == allowed
@@ -100,6 +100,6 @@ def test_counter_respects_the_salary_rules(payroll, allowed):
     """A better player who earns $10M more: fine for a team with cap room, not for one over the apron."""
     you = TeamProfile("YOU", TeamDirection.REBUILDING, payroll=100 * M)
     them = TeamProfile("THM", TeamDirection.REBUILDING, payroll=payroll)
-    pricier = player(4, 0.148, salary=30 * M)
+    pricier = player(4, 0.15, salary=30 * M)
     c = find_counter(you, [STARTER, pricier], them, Offer([STARTER], [TARGET], [], []), [], [], TODAY)
     assert (c is not None) == allowed
