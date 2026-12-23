@@ -46,7 +46,7 @@ def net_needed(best_given: float, best_received: float) -> float:
     return ACCEPT_MARGIN + BEST_PLAYER_PREMIUM * max(step_down, 0.0)
 
 
-def new_player_extra(player: PlayerInputs) -> float:
+def new_player_extra(player: PlayerInputs, value: float) -> float:
     """The extra a team wants to move a player it just drafted or took on a big contract for.
 
     just_joined says who counts (see player_data.py): since the summer, and $10M+ a year.
@@ -57,12 +57,17 @@ def new_player_extra(player: PlayerInputs) -> float:
     Without this, Cleveland threw in Peyton Watson four months after giving him $88M.
     The size is judgment.
 
+    value is what he's worth to the team. Nobody fights to keep a player who's worth less
+    than nothing to them. Without this, Chicago wanted $10M more to give up Buddy Hield,
+    whose contract it would be glad to lose.
+
     Examples:
         Watson, $88M over 4 seasons          -> $22.5M
         Podziemski, $110M extension           -> $22M
         a veteran on a one-year deal         -> 0
+        Hield, worth -$8M to Chicago         -> 0
     """
-    return salary_after_this_season(player.salaries) if player.just_joined else 0.0
+    return salary_after_this_season(player.salaries) if player.just_joined and value > 0 else 0.0
 
 
 @dataclass
@@ -106,11 +111,12 @@ def judge_side(
 
     gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
     best = max(gives, key=lambda pv: pv.value, default=PlayerValue("", 0.0))  # before the picks: players only
+    extras = [(p.name, new_player_extra(p, pv.value)) for p, pv in zip(outgoing, gives)]
     gives += [PlayerValue(p.name, pick_value(p, team)) for p in picks_out]
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
     usual = net_needed(best.value, max((pv.value for pv in gets), default=0.0))
-    needs = usual + sum(new_player_extra(p) for p in outgoing)
+    needs = usual + sum(extra for _, extra in extras)
 
     return TeamVerdict (
        team=team.abbreviation,
@@ -120,7 +126,7 @@ def judge_side(
        accepts=net >= needs,
        needs=needs,
        best_given=best.name if usual > ACCEPT_MARGIN else None,
-       just_joined=[p.name for p in outgoing if new_player_extra(p) > 0],
+       just_joined=[name for name, extra in extras if extra > 0],
     )
 
 

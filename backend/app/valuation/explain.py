@@ -22,6 +22,7 @@ from app.valuation.team_lens import (
     STAR_PIE,
     TeamProfile,
     certainty,
+    expected_deal,
     player_price,
     resale_share,
 )
@@ -66,7 +67,7 @@ def explain_player(player: PlayerInputs, team: TeamProfile, today: date) -> Reas
         return Reason(player.name, 0.0, [], ["No contract in our data, so he counts as $0."])
 
     price = player_price(player, team, today)
-    last_season = season_name(max(player.salaries))
+    last_season = season_name(max(expected_deal(player).salaries, default=CURRENT_SEASON))
     share = resale_share(player.age)
     lines = [
         Line("His play this season", sum(s.play for s in price.seasons if s.season == CURRENT_SEASON)),
@@ -106,6 +107,12 @@ def player_facts(player: PlayerInputs) -> list[str]:
     facts.append(f"{paid}, under contract through {season_name(max(player.salaries))}.")
     for season, owed in player.guaranteed.items():
         facts.append(f"Only ${owed / M:.1f}M of his {season_name(season)} salary is guaranteed.")
+    leaves = expected_deal(player).opts_out
+    if leaves is not None:
+        facts.append(
+            f"He can opt out of {season_name(leaves)} (${player.salaries[leaves] / M:.1f}M) and should: "
+            "he could earn more elsewhere. So that season doesn't count."
+        )
     if player.restricted:
         facts.append("On his rookie deal: his team can match any offer when it ends.")
 
@@ -120,16 +127,38 @@ def player_facts(player: PlayerInputs) -> list[str]:
     return facts
 
 
+def condition_label(pick: PickInputs) -> str:
+    if pick.swap_pick_id is not None:
+        return "It's only the right to swap"
+    if pick.pair_pick_id is not None:
+        return f"It's the {'better' if pick.pair_better else 'worse'} of two picks"
+    return "The protection"
+
+
 def explain_pick(pick: PickInputs, team: TeamProfile) -> Reason:
     """Split pick_value() into its pieces."""
     value = pick_value(pick, team)
     to_team = pick.market_value * team_share(pick, team)
     lines = [
-        Line("Average price of where it could land", pick.market_value),
+        Line("Average price of where it could land", pick.full_value if pick.has_condition else pick.market_value),
+        Line(
+            condition_label(pick),
+            pick.market_value - pick.full_value if pick.has_condition else 0.0,
+        ),
         Line("How much this team cares about those seasons", to_team - pick.market_value),
         Line(f"The wait until {pick.draft_year}", value - to_team),
     ]
     facts = [f"It lands where {pick.origin}'s record puts it."] if pick.pool_rank is None else []
+    if pick.protected_top is not None:
+        facts.append(
+            f"{pick.protection.capitalize()}: if it lands that high, the team sending it keeps it. "
+            f"It changes hands {pick.chance_used:.0%} of the time."
+        )
+    if pick.swap_pick_id is not None:
+        facts.append(f"{pick.swap_team} only uses it if it lands higher than its own pick: {pick.chance_used:.0%} of the time.")
+    if pick.pair_pick_id is not None:
+        which = "higher" if pick.pair_better else "lower"
+        facts = [f"Whichever of the two picks lands {which} is sent, and the sender keeps the other."]
     if pick.draft_year > NEXT_DRAFT:
         facts.append("The further away a draft is, the more its pick is priced like an average one.")
     return Reason(pick.name, value, keep_lines(lines), facts)
@@ -151,7 +180,8 @@ def explain_team(team: TeamProfile) -> list[str]:
 
 def explain_needs(verdict: TeamVerdict, outgoing: Sequence[PlayerInputs]) -> list[Line]:
     """Split the gain a team needs before it says yes (verdict.needs) into its pieces."""
-    new = sum(new_player_extra(p) for p in outgoing)
+    # verdict.gives lists the players first, in the same order, then the picks
+    new = sum(new_player_extra(p, pv.value) for p, pv in zip(outgoing, verdict.gives))
     return keep_lines(
         [
             Line("Every team wants to gain at least this much", ACCEPT_MARGIN),

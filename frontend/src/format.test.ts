@@ -49,6 +49,10 @@ test("lists players first, then picks", () => {
         name: "GSW 2029 first-round pick",
         tradable: true,
         note: null,
+        protected_top: null,
+        swap: false,
+        pair_pick_id: null,
+        pair_better: false,
     }
     expect(formatAssets([player], [pick])).toBe("Moses Moody ($12.5M), GSW 2029 first-round pick")
 })

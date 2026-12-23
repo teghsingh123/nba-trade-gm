@@ -1,12 +1,15 @@
 """Tests for draft picks: their value, the Stepien rule, and picks in trades and the finder."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
 from app.models import DraftPick, PickTerms, TeamDirection
-from app.valuation.finder import get_player, pick_packages
+from app.valuation.finder import Packages, PickPackage, get_player, pick_packages
 from app.valuation.picks import (
+    PICK_RESALE_SHARE,
+    WAITING_FADE,
     PickInputs,
     expected_value,
     pick_value,
@@ -80,6 +83,11 @@ def test_teams_barred_from_the_top_spots_have_a_cheaper_pick():
     assert first(2028, 4, "UTA") == first(2028, 4)
 
 
+def least(year: int) -> float:
+    """The lowest value any team puts on the pick below."""
+    return pick(1, year).market_value * PICK_RESALE_SHARE * WAITING_FADE ** (year - 2027)
+
+
 @pytest.mark.parametrize("year", [2027, 2028, 2030, 2033])
 def test_the_more_a_team_plays_for_later_the_more_it_values_a_pick(year):
     def worth(direction: TeamDirection) -> float:
@@ -87,7 +95,8 @@ def test_the_more_a_team_plays_for_later_the_more_it_values_a_pick(year):
 
     future = min(worth(TeamDirection.TANKING), worth(TeamDirection.REBUILDING))
     now = max(worth(TeamDirection.CONTENDING), worth(TeamDirection.BUYING))
-    assert future > now > worth(TeamDirection.ALL_IN)
+    # Teams playing for now can still trade it, so they never go below PICK_RESALE_SHARE.
+    assert future > now >= worth(TeamDirection.ALL_IN) == pytest.approx(least(year))
 
 
 # --- where a team will finish ---------------------------------------------------
@@ -207,8 +216,46 @@ def test_finder_adds_picks_only_when_needed_and_agrees_with_the_judge():
 
 def test_packages_leave_out_blocked_and_conditional_picks():
     picks = [ALL[1], ALL[2], pick(50, 2032, tradable=False)]
-    groups = [{p.draft_year for p in package.picks} for package in pick_packages(CONTENDER, REBUILDER, picks, ALL)]
+    groups = [{p.draft_year for p in package.picks} for package in pick_packages(CONTENDER, REBUILDER, picks, ALL).all]
     assert sorted(map(sorted, groups)) == [[2028], [2029]]  # not both: two years in a row
+
+
+def package(gain: float, condition: bool = False) -> PickPackage:
+    sent = pick(1, 2029, value=gain)
+    return PickPackage((replace(sent, protected_top=5) if condition else sent,), gain, gain, gain)
+
+
+@pytest.mark.parametrize(
+    ("plain", "conditional", "chosen"),
+    [
+        (20, 17, 20),  # only saves $3M: keep it simple
+        (40, 17, 17),  # saves $23M
+        (None, 17, 17),  # no plain pick does it
+        (20, 5, 20),  # the protected one isn't enough
+    ],
+)
+def test_a_condition_is_only_used_when_it_really_helps(plain, conditional, chosen):
+    options = [package(conditional * M, condition=True)] + ([package(plain * M)] if plain else [])
+    found = Packages(options).smallest(10 * M, lambda p: p.gain >= 10 * M)
+    assert found.gain == chosen * M
+
+
+def test_a_package_has_at_most_one_condition_and_no_pick_twice():
+    def first(pid, year, team, owner):
+        chances = spot_chances(year, 1, 10)
+        return PickInputs(pid, year, 1, team, owner, True, team, expected_value(chances, 1), chances=chances)
+
+    mine = [first(1, 2029, "CON", 1), first(2, 2029, "XYZ", 1), first(3, 2031, "CON", 1)]
+    theirs = [first(4, 2029, "REB", 2)]
+    found = pick_packages(CONTENDER, REBUILDER, mine, mine + theirs, theirs, conditions=True).all
+    names = {p.name for package in found for p in package.picks}
+    assert "swap rights on the CON 2029 first-round pick" in names
+    assert "better of the CON and XYZ 2029 first-round picks" in names
+    assert "CON 2031 first-round pick (top-5 protected)" in names
+    for package in found:
+        assert sum(p.has_condition for p in package.picks) <= 1
+        used = [i for p in package.picks for i in (p.pick_id, p.pair_pick_id) if i is not None]
+        assert len(used) == len(set(used))
 
 
 # --- loading ------------------------------------------------------------------

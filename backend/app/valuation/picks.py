@@ -18,7 +18,7 @@ average, and most drafts don't have a player like him.
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import mean, pstdev
 
 from app.valuation.draft_lottery import (
@@ -29,7 +29,7 @@ from app.valuation.draft_lottery import (
     second_round_chances,
 )
 from app.valuation.skill import CURRENT_SEASON
-from app.valuation.team_lens import RESALE_SHARE, SEASON_WEIGHTS, TeamProfile
+from app.valuation.team_lens import SEASON_WEIGHTS, TeamProfile
 
 M = 1_000_000
 NEXT_DRAFT = CURRENT_SEASON + 1  # the 2026-27 season ends with the 2027 draft
@@ -51,6 +51,11 @@ PLACES_OFF = 3
 # Without this, a 2033 first counted as much as a player who's already good.
 WAITING_FADE = 0.92
 
+# The least a pick counts for, even to a team that only cares about winning now. It's more
+# than a player's RESALE_SHARE because every team wants picks: no salary, no injuries, no
+# fit to worry about. Judgment.
+PICK_RESALE_SHARE = 0.85
+
 
 @dataclass
 class PickInputs:
@@ -68,6 +73,16 @@ class PickInputs:
     # Ranked picks only, like "least favorable of BOS, MIL, POR":
     pool: tuple[str, ...] = ()
     pool_rank: int | None = None  # 1 = the best pick of the pool
+    chances: list[float] = field(default_factory=list)  # of landing on each of the 30 spots in its round
+    # Only when a trade puts a condition on the pick (see pick_terms.py):
+    protected_top: int | None = None  # 5 = the sender keeps it if it lands in the top 5 of its round
+    swap_pick_id: int | None = None  # only the right to trade THIS pick for the one above
+    swap_team: str | None = None  # who has that right
+    pair_pick_id: int | None = None  # the sender's other pick: one of the two is sent, once we know where they land
+    pair_better: bool = False  # True = the better of the two, False = the worse
+    pair_origin: str | None = None  # whose pick the other one is
+    full_value: float = 0.0  # market_value before the condition
+    chance_used: float = 1.0  # how likely the pick really changes hands
 
     @property
     def origin(self) -> str:
@@ -83,11 +98,42 @@ class PickInputs:
         return f"{which} of {', '.join(self.pool)}"
 
     @property
+    def has_condition(self) -> bool:
+        return any(x is not None for x in (self.protected_top, self.swap_pick_id, self.pair_pick_id))
+
+    @property
+    def sure(self) -> bool:
+        """Does its new team get a pick for certain?"""
+        return self.protected_top is None and self.swap_pick_id is None
+
+    @property
     def name(self) -> str:
+        """ "GSW 2028 first-round pick", with its condition if a trade gave it one."""
+        if self.protected_top is not None:
+            return f"{self.plain_name} ({self.protection})"
+        if self.swap_pick_id is not None:
+            return f"swap rights on the {self.plain_name}"
+        if self.pair_pick_id is not None:
+            nth = "first" if self.round == 1 else "second"
+            which = "better" if self.pair_better else "worse"
+            return f"{which} of the {self.origin} and {self.pair_origin} {self.draft_year} {nth}-round picks"
+        return self.plain_name
+
+    @property
+    def protection(self) -> str:
+        """ "top-5 protected", or "31-45 protected" for a second-round pick."""
+        return protection_text(self.protected_top or 0, self.round)
+
+    @property
+    def plain_name(self) -> str:
         nth = "first" if self.round == 1 else "second"
         if self.pool_rank is None:
             return f"{self.original_team} {self.draft_year} {nth}-round pick"
         return f"{self.draft_year} {nth}-round pick ({self.origin})"
+
+
+def protection_text(top: int, round: int) -> str:
+    return f"top-{top} protected" if round == 1 else f"31-{TEAMS + top} protected"
 
 
 def slot_value(slot: int, round: int) -> float:
@@ -195,7 +241,7 @@ def team_share(pick: PickInputs, team: TeamProfile) -> float:
     weights = SEASON_WEIGHTS[team.direction]
     first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
     good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
-    return max(mean(good_years), RESALE_SHARE)
+    return max(mean(good_years), PICK_RESALE_SHARE)
 
 
 def pick_value(pick: PickInputs, team: TeamProfile) -> float:
@@ -204,7 +250,7 @@ def pick_value(pick: PickInputs, team: TeamProfile) -> float:
     Rookies need time, so a pick helps most in years two to four after the draft.
     We average the team's season weights over those years: a rebuilding team counts
     a pick almost in full, an all-in team much less. Like a player, it's never worth
-    less than RESALE_SHARE of its price, because the team can always trade it.
+    less than PICK_RESALE_SHARE of its price, because the team can always trade it.
     Then it loses WAITING_FADE for each year of waiting.
 
     Example: a $34M pick in 2033, six drafts after the next one
@@ -223,11 +269,15 @@ def stepien_problem(
     picks is every pick in the league. Only first-rounders a team is SURE to have
     count, no matter whose they were. A gap that was already there before this
     trade isn't this trade's fault.
+
+    A protected pick isn't sure for either team. Swap rights take no pick away: both
+    teams still end up with one of the two. A team that sends the better or worse of
+    two picks still has the other one.
     """
-    sent = {p.pick_id for p in sends}
+    sent = {p.pick_id for p in sends if p.swap_pick_id is None and p.pair_pick_id is None}
     before = {p.draft_year for p in picks if p.round == 1 and p.guaranteed_to == team}
     after = {p.draft_year for p in picks if p.round == 1 and p.guaranteed_to == team and p.pick_id not in sent}
-    after |= {p.draft_year for p in gets if p.round == 1}
+    after |= {p.draft_year for p in gets if p.round == 1 and p.sure}
 
     years = sorted({p.draft_year for p in picks})
     for year, next_year in zip(years, years[1:]):

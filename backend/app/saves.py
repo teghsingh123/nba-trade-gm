@@ -6,6 +6,7 @@ real one and move everything your trades moved.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.models import Trade, TradeAsset
 from app.player_data import load_picks, load_players, load_teams
 from app.valuation.contract_signal import is_big_contract
-from app.valuation.picks import PickInputs
+from app.valuation.picks import PickInputs, protection_text
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile
@@ -45,6 +46,10 @@ def record_trade(
                 trade_id=trade.trade_id,
                 nba_player_id=asset.nba_player_id if is_player else None,
                 pick_id=None if is_player else asset.pick_id,
+                protected_top=None if is_player else asset.protected_top,
+                swap_pick_id=None if is_player else asset.swap_pick_id,
+                pair_pick_id=None if is_player else asset.pair_pick_id,
+                pair_better=None if is_player or asset.pair_pick_id is None else asset.pair_better,
                 from_team_id=from_team_id,
                 to_team_id=to_team_id,
             )
@@ -52,8 +57,20 @@ def record_trade(
     session.commit()  # the trade and everything in it are saved together, or not at all
 
 
-def load_moves(session: Session, save_id: uuid.UUID | None) -> tuple[dict[int, int], dict[int, int]]:
-    """Where a save's trades put everything: ({player id: team id}, {pick id: team id})."""
+@dataclass
+class PickMove:
+    """Where a save's trade sent a pick, and the condition on it, if any."""
+
+    from_team_id: int
+    to_team_id: int
+    protected_top: int | None = None
+    swap_pick_id: int | None = None
+    pair_pick_id: int | None = None
+    pair_better: bool | None = None
+
+
+def load_moves(session: Session, save_id: uuid.UUID | None) -> tuple[dict[int, int], dict[int, PickMove]]:
+    """Where a save's trades put everything: ({player id: team id}, {pick id: its move})."""
     players, picks = {}, {}
     if save_id is None:
         return players, picks
@@ -63,7 +80,14 @@ def load_moves(session: Session, save_id: uuid.UUID | None) -> tuple[dict[int, i
         if asset.nba_player_id is not None:
             players[asset.nba_player_id] = asset.to_team_id
         else:
-            picks[asset.pick_id] = asset.to_team_id
+            picks[asset.pick_id] = PickMove(
+                asset.from_team_id,
+                asset.to_team_id,
+                asset.protected_top,
+                asset.swap_pick_id,
+                asset.pair_pick_id,
+                asset.pair_better,
+            )
     return players, picks
 
 
@@ -79,13 +103,36 @@ def move_players(players: dict[int, PlayerInputs], teams: dict[int, TeamProfile]
         player.just_joined = player.just_joined or is_big_contract(player.salaries)
 
 
-def move_picks(picks: dict[int, PickInputs], teams: dict[int, TeamProfile], moves: dict[int, int]) -> None:
-    """Give each moved pick to its new team."""
-    for pick_id, new_team_id in moves.items():
+def move_picks(picks: dict[int, PickInputs], teams: dict[int, TeamProfile], moves: dict[int, PickMove]) -> None:
+    """Give each moved pick to its new team.
+
+    A pick with a condition is listed under its new team but can't be traded again, just
+    like the real ones with conditions. guaranteed_to is for the Stepien rule.
+    """
+    for pick_id, move in moves.items():
         pick = picks[pick_id]
-        pick.owner_team_id = new_team_id
-        if pick.guaranteed_to is not None:
-            pick.guaranteed_to = teams[new_team_id].abbreviation  # for the Stepien rule
+        old_team, new_team = teams[move.from_team_id].abbreviation, teams[move.to_team_id].abbreviation
+        pick.owner_team_id = move.to_team_id
+        if move.protected_top is not None:
+            pick.tradable, pick.guaranteed_to = False, None
+            text = protection_text(move.protected_top, pick.round)
+            pick.note = f"{text.capitalize()}: {old_team} keeps it if it lands that high."
+        elif move.swap_pick_id is not None:
+            pick.tradable = False  # still guaranteed to the old team, which ends up with one of the two
+            own = picks[move.swap_pick_id]
+            own.tradable = False
+            pick.note = f"Swap rights: {new_team} may trade its own {own.name} for this one."
+            own.note = f"{new_team} may swap it for the {pick.name}."
+        elif move.pair_pick_id is not None:
+            # Each team is sure to get one of the two, but nobody knows which yet.
+            other = picks[move.pair_pick_id]
+            which, rest = ("better", "worse") if move.pair_better else ("worse", "better")
+            pick.tradable, other.tradable = False, False
+            pick.guaranteed_to = new_team
+            pick.note = f"{new_team} gets the {which} of this and the {other.name}. {old_team} keeps the other."
+            other.note = f"{old_team} keeps the {rest} of this and the {pick.name}. {new_team} gets the other."
+        elif pick.guaranteed_to is not None:
+            pick.guaranteed_to = new_team
 
 
 def load_league(

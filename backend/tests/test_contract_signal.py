@@ -48,7 +48,7 @@ LIMITED, FULL = 22 / 34, 33 / 34
 
 
 def test_cheap_veteran_with_limited_minutes_moves_toward_his_pay():
-    assert skill_with_contract(0.202, JEROME, LIMITED) == pytest.approx(0.148, abs=0.002)
+    assert skill_with_contract(0.202, JEROME, LIMITED) == pytest.approx(0.093, abs=0.002)  # all the way
 
 
 def test_cheap_player_with_full_minutes_is_left_alone():

@@ -13,6 +13,7 @@ skill, injuries and contract); teams differ in which seasons they care about:
   the team's plans. Every team counts it at SALARY_WEIGHT, and a
   cutting_salary team counts it extra.
 - A star_hunting team pays a bit extra for stars.
+- A season with an option only counts if it's likely to happen (see expected_deal).
 - A star is still worth something after his contract ends (see keep_value), and
   so is a player coming off his rookie deal (see restricted_value).
 - A player is worth more to a team that's thin at his position (see fit_value).
@@ -21,7 +22,7 @@ skill, injuries and contract); teams differ in which seasons they care about:
 from dataclasses import dataclass, field
 from datetime import date
 
-from app.models import TeamDirection
+from app.models import ContractOption, TeamDirection
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import CAP_GROWTH, on_court_value, season_fraction_left
@@ -31,6 +32,8 @@ from app.valuation.value import CAP_GROWTH, on_court_value, season_fraction_left
 # 1.0 = "a normal amount". Starting guesses: change them if they feel wrong.
 # Contenders still care about later years: with weights falling to 0.5, Oklahoma
 # City gave up Chet Holmgren (24) for LeBron James (42).
+# At 2.0 for this season, all-in Golden State gave up a first-round pick and Moses
+# Moody for half a season of Ty Jerome.
 SEASON_WEIGHTS = {
     TeamDirection.TANKING:    [0.1, 0.4, 0.8, 1.0, 1.0, 1.0],
     TeamDirection.REBUILDING: [0.3, 0.6, 0.9, 1.0, 1.0, 1.0],
@@ -38,7 +41,7 @@ SEASON_WEIGHTS = {
     TeamDirection.RETOOLING:  [0.8, 1.0, 1.0, 0.9, 0.8, 0.8],
     TeamDirection.BUYING:     [1.2, 1.1, 1.0, 0.9, 0.8, 0.8],
     TeamDirection.CONTENDING: [1.4, 1.2, 1.0, 0.9, 0.8, 0.8],
-    TeamDirection.ALL_IN:     [2.0, 1.3, 0.8, 0.6, 0.5, 0.4],
+    TeamDirection.ALL_IN:     [1.7, 1.3, 0.8, 0.6, 0.5, 0.4],
 }
 
 # A dollar of salary hurts less than a dollar of play helps. Most teams are over
@@ -252,6 +255,46 @@ def certainty(age_now: int, years_ahead: int) -> float:
 FIT_FADE = 0.5
 
 
+def can_count_on(player: PlayerInputs) -> list[float]:
+    """The share of each season a GM is willing to pay for: his health and his age."""
+    return [a * player.durability * certainty(player.age, i) for i, a in enumerate(player.availability)]
+
+
+@dataclass
+class Deal:
+    """The part of a contract a team can plan on, once the options are settled."""
+
+    salaries: dict[int, int]
+    guaranteed: dict[int, int]
+    opts_out: int | None = None  # the season he's expected to walk away from
+
+
+def expected_deal(player: PlayerInputs) -> Deal:
+    """Work out which option seasons will really happen.
+
+    - His option: he leaves if he could earn more elsewhere, up to the max salary. So his
+      team never gets a bargain year, but it does get stuck with a bad one.
+    - The team's option: it can drop the season for free, just like one with $0 guaranteed.
+
+    Example: Ty Jerome can opt out of $9.7M in 2027-28, when his play is worth about $24M.
+    He'll leave, so a team trading for him only gets the rest of this season. Without this,
+    Houston gave up the best of three 2029 firsts for him.
+    """
+    salaries, guaranteed = dict(player.salaries), dict(player.guaranteed)
+    available = can_count_on(player)
+    for season, who in sorted(player.options.items()):
+        i = season - CURRENT_SEASON
+        if i <= 0 or season not in salaries:  # this season's options are already settled
+            continue
+        if who is ContractOption.TEAM:
+            guaranteed.setdefault(season, 0)
+            continue
+        worth = on_court_value(player.skills[i], available[i], player.minutes_share, i)
+        if min(worth, MAX_SALARY * CAP_GROWTH**i) > salaries[season]:
+            return Deal({s: pay for s, pay in salaries.items() if s < season}, guaranteed, opts_out=season)
+    return Deal(salaries, guaranteed)
+
+
 def fit_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     """What the team's need at his position adds or takes away while he's under contract.
 
@@ -259,10 +302,11 @@ def fit_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
         -> -4M * 2.0 + -4M * 0.5 * 1.3 = -$10.6M
     """
     fit = team.fit.get(player.nba_player_id, 0.0)
+    seasons = expected_deal(player).salaries if fit else {}
     total = 0.0
     for i, weight in enumerate(SEASON_WEIGHTS[team.direction]):
         season = CURRENT_SEASON + i
-        if season in player.salaries:
+        if season in seasons:
             total += fit * FIT_FADE**i * weight * season_fraction_left(season, today)
     return total
 
@@ -304,18 +348,19 @@ def player_price(player: PlayerInputs, team: TeamProfile, today: date) -> Player
     A bad contract has no buyer, so it stays negative.
     """
     # Salary isn't discounted: the team owes it however he plays.
-    can_count_on = [a * player.durability * certainty(player.age, i) for i, a in enumerate(player.availability)]
+    available = can_count_on(player)
+    deal = expected_deal(player)
 
     def seasons_for(t: TeamProfile) -> list[SeasonValue]:
         return season_values(
             player.skills,
-            can_count_on,
-            player.salaries,
+            available,
+            deal.salaries,
             today,
             t,
             player.minutes_share,
             player.restricted,
-            player.guaranteed,
+            deal.guaranteed,
         )
 
     market = max(sum(s.play + s.salary + s.after for s in seasons_for(buyer)) for buyer in BUYERS)

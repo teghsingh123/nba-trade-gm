@@ -5,6 +5,7 @@ We start from your offer and try every small change ("move"):
     - you add one of your players or draft picks
     - you send a different player instead of one you offered
     - they keep one of the things you asked for (but never the main one)
+    - you take the condition off a pick you offered, and just send it
 
 and every pair of moves. A counter has to:
 
@@ -67,9 +68,12 @@ class Move:
     withhold: tuple | None = None  # something of theirs that leaves it
 
 
-def _key(asset: Asset) -> tuple[str, int]:
-    """A unique name for a player or a pick. (Their id numbers could overlap.)"""
-    return ("pick", asset.pick_id) if isinstance(asset, PickInputs) else ("player", asset.nba_player_id)
+def _key(asset: Asset) -> tuple:
+    """A unique name for a player or a pick. (Their id numbers could overlap.)
+
+    A pick with a condition isn't the same asset as the plain pick.
+    """
+    return ("pick", asset.pick_id, asset.has_condition) if isinstance(asset, PickInputs) else ("player", asset.nba_player_id)
 
 
 def find_counter(
@@ -91,8 +95,14 @@ def find_counter(
     # Players with no contract in our data are worth $0 to the model, so asking for one means nothing.
     more = [a for a in (*(p for p in your_players if p.salaries), *your_free_picks) if _key(a) not in sent_keys]
 
+    sent_ids = {p.pick_id for p in offer.your_picks}
+    more = [a for a in more if not (isinstance(a, PickInputs) and a.pick_id in sent_ids)]
+    # The same picks as you offered, but without their conditions.
+    plain = {p.pick_id: p for p in your_free_picks}
+    unlocked = [(p, plain[p.pick_id]) for p in offer.your_picks if p.has_condition and p.pick_id in plain]
+
     # Value everything once per team; after that, checking a trade is just adding.
-    assets = {_key(a): a for a in (*sent, *asked, *more)}
+    assets = {_key(a): a for a in (*sent, *asked, *more, *(p for _, p in unlocked))}
 
     def value(asset: Asset, team: TeamProfile) -> float:
         return pick_value(asset, team) if isinstance(asset, PickInputs) else player_value(asset, team, today)
@@ -103,6 +113,7 @@ def find_counter(
     main_ask = max(asked_keys, key=lambda k: to_you[k], default=None)
     moves = [Move(add=_key(a)) for a in more]
     moves += [Move(add=_key(a), remove=_key(p)) for a in more if isinstance(a, PlayerInputs) for p in offer.you_send]
+    moves += [Move(add=_key(clean), remove=_key(offered)) for offered, clean in unlocked]
     moves += [Move(withhold=k) for k in asked_keys if k != main_ask]
 
     def net(values: dict[tuple, float], gets: set, gives: set) -> float:
@@ -122,7 +133,7 @@ def find_counter(
             needed = net_needed(
                 max((to_them[k] for k in theirs if k[0] == "player"), default=0.0),
                 max((to_them[k] for k in yours), default=0.0),
-            ) + sum(new_player_extra(assets[k]) for k in theirs if k[0] == "player")
+            ) + sum(new_player_extra(assets[k], to_them[k]) for k in theirs if k[0] == "player")
             most_you_pay = MOST_YOU_MIGHT_OVERPAY + needed - ACCEPT_MARGIN
             if their_net >= needed and your_net >= -most_you_pay:
                 candidates.append((count, -your_net, sorted(yours), sorted(theirs), their_net))

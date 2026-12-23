@@ -248,6 +248,11 @@ class TradeAsset(Base):
     # Each row uses one of these and leaves the other empty (see the rule below).
     nba_player_id: Mapped[int | None] = mapped_column(ForeignKey("players.nba_player_id"))
     pick_id: Mapped[int | None] = mapped_column(ForeignKey("draft_picks.pick_id"))
+    # A pick's conditions, all NULL for a plain one (see valuation/pick_terms.py).
+    protected_top: Mapped[int | None]  # 5 = the sender keeps it if it lands in the top 5 of its round
+    swap_pick_id: Mapped[int | None] = mapped_column(ForeignKey("draft_picks.pick_id"))  # the new team's own pick
+    pair_pick_id: Mapped[int | None] = mapped_column(ForeignKey("draft_picks.pick_id"))  # the sender's other pick
+    pair_better: Mapped[bool | None]  # True = the better of the two is sent, False = the worse
     from_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
     to_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
 

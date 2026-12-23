@@ -7,6 +7,7 @@ player profile Claude reads, and that any failure falls back instead of crashing
 
 import json
 from datetime import date
+from dataclasses import replace
 from types import SimpleNamespace
 
 import anthropic
@@ -207,3 +208,10 @@ def test_fallback_says_so_when_they_just_got_him():
     v = verdict(gets=["Pick"], gives=["Newcomer"], net=12 * ai_gm.M)
     v.accepts, v.needs, v.just_joined = False, 25 * ai_gm.M, ["Newcomer"]
     assert "only just committed to Newcomer" in ai_gm.fallback_explanation(v)
+
+
+def test_counter_can_ask_for_the_pick_without_its_protection():
+    offered = replace(PICK, protected_top=5)
+    counter = Counter(offer=None, your_net=0, their_net=0, you_add=[PICK], you_keep=[offered], they_keep=[])
+    assert counter_sentence(counter) == "If you send the GSW 2029 first-round pick with no conditions, we have a deal."
+    assert '"they_drop_the_conditions_on"' in ai_gm._trade_brief(TEAM, verdict(["A"], ["B"], -M), [], counter)

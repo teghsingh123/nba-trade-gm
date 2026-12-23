@@ -170,14 +170,28 @@ def ids_of(players: list[dict]) -> list[int]:
     return [p["nba_player_id"] for p in players]
 
 
+def terms_of(idea: dict) -> list[dict]:
+    """The conditions on an idea's picks, the way /trades wants them."""
+    keys = ("pick_id", "protected_top", "swap", "pair_pick_id", "pair_better")
+    picks = idea["you_send_picks"] + idea["you_get_picks"]
+    has_terms = [p for p in picks if p["swap"] or p["protected_top"] is not None or p["pair_pick_id"] is not None]
+    return [{k: p[k] for k in keys} for p in has_terms]
+
+
+def test_finder_can_leave_conditions_out(client):
+    assert not any(terms_of(i) for i in find(client, "GSW", CURRY, use_conditions=False)["ideas"])
+
+
 def test_finder_ideas_are_accepted_by_the_real_trade_endpoint(client):
     """The promise of the whole screen: propose an idea and their GM says yes."""
     ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3)["ideas"]
     assert ideas
-    for idea in ideas[:3]:
+    with_terms = [i for i in find(client, "GSW", CURRY)["ideas"] + ideas if terms_of(i)]
+    for idea in ideas[:3] + with_terms[:3]:
         body = trade("GSW", ids_of(idea["you_send"]), idea["other_team"], ids_of(idea["you_get"]))
         body["team_a_picks"] = [p["pick_id"] for p in idea["you_send_picks"]]
         body["team_b_picks"] = [p["pick_id"] for p in idea["you_get_picks"]]
+        body["pick_terms"] = terms_of(idea)
         assert client.post("/trades", json=body).json()["team_b"]["accepts"] is True
 
 
@@ -562,3 +576,121 @@ def test_a_save_shows_its_own_trades_and_the_real_league_does_not(client, chi_sa
 @pytest.mark.parametrize("path", ["/teams/GSW/roster", "/teams/GSW/picks", "/players"])
 def test_reading_a_save_that_does_not_exist_is_404(client, path):
     assert client.get(path, params={"save_id": str(uuid.uuid4())}).status_code == 404
+
+
+# --- protections and swaps ------------------------------------------------------
+
+
+def firsts_of(client, team: str) -> dict[int, dict]:
+    """{year: the team's own first-round pick}, only the ones it may trade."""
+    return {p["draft_year"]: p for p in picks_of(client, team) if p["round"] == 1 and p["tradable"] and p["origin"] == team}
+
+
+def shared_year(client, team_a: str, team_b: str) -> tuple[dict, dict]:
+    a, b = firsts_of(client, team_a), firsts_of(client, team_b)
+    year = min(a.keys() & b.keys())
+    return a[year], b[year]
+
+
+def give_pick(pick: dict, **terms) -> dict:
+    """CHI gives MEM a pick for nothing."""
+    return trade("CHI", [], "MEM", []) | {
+        "team_a_picks": [pick["pick_id"]],
+        "pick_terms": [{"pick_id": pick["pick_id"], **terms}] if terms else [],
+    }
+
+
+def test_more_protection_makes_a_pick_cheaper(client):
+    pick, _ = shared_year(client, "CHI", "MEM")
+
+    def value(**terms) -> int:
+        [got] = client.post("/trades", json=give_pick(pick, **terms)).json()["team_b"]["gets"]
+        return got["value"]
+
+    assert value() > value(protected_top=1) > value(protected_top=5) > value(protected_top=20) > 0
+    assert value() > value(swap=True) > 0
+
+
+def test_conditions_show_in_the_name_and_the_reasons(client):
+    pick, _ = shared_year(client, "CHI", "MEM")
+    why = client.post("/trades/explain", json=give_pick(pick, protected_top=5)).json()
+    [got] = why["team_b"]["gets"]
+    assert got["name"].endswith("(top-5 protected)")
+    assert "The protection" in [line["label"] for line in got["lines"]]
+    assert sum(line["amount"] for line in got["lines"]) == pytest.approx(got["value"], abs=200_000)
+
+
+@pytest.mark.parametrize(
+    ("terms", "message"),
+    [
+        ({"protected_top": 14}, "top-12 to top-15"),
+        ({"protected_top": 0}, "top-1 to top-20"),
+        ({"protected_top": 5, "swap": True}, "only have one condition"),
+    ],
+)
+def test_bad_conditions_are_400(client, terms, message):
+    pick, _ = shared_year(client, "CHI", "MEM")
+    response = client.post("/trades", json=give_pick(pick, **terms))
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+
+
+def test_a_team_cannot_swap_a_pick_it_is_sending(client):
+    mine, theirs = shared_year(client, "CHI", "MEM")
+    response = client.post("/trades", json=give_pick(mine, swap=True) | {"team_b_picks": [theirs["pick_id"]]})
+    assert response.status_code == 400
+    assert "free to swap" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("terms", [{"protected_top": 5}, {"swap": True}])
+def test_a_completed_trade_keeps_the_condition(client, chi_save, terms):
+    pick, own = shared_year(client, "CHI", "MEM")
+    offer = give_pick(pick, **terms) | {"save_id": chi_save, "complete": True}
+    assert client.post("/trades", json=offer).json()["saved"] is True
+
+    in_save = {p["pick_id"]: p for p in client.get("/teams/MEM/picks", params={"save_id": chi_save}).json()}
+    assert not in_save[pick["pick_id"]]["tradable"]
+    assert ("Swap rights" if "swap" in terms else "Top-5 protected") in in_save[pick["pick_id"]]["note"]
+    assert in_save[own["pick_id"]]["tradable"] is ("swap" not in terms)
+
+
+def two_in_one_year(client, team: str, round: int) -> list[dict]:
+    """Two picks a team may trade in the same year and round."""
+    by_year: dict[int, list[dict]] = {}
+    for p in picks_of(client, team):
+        if p["round"] == round and p["tradable"]:
+            by_year.setdefault(p["draft_year"], []).append(p)
+    found = next((group[:2] for group in by_year.values() if len(group) > 1), None)
+    return found or pytest.skip(f"{team} has no two picks in one year")
+
+
+@pytest.mark.parametrize("round", [1, 2])
+def test_better_or_worse_of_two_picks(client, chi_save, round):
+    one, two = two_in_one_year(client, "MEM", round)
+
+    def offer(**terms) -> dict:
+        return trade("CHI", [], "MEM", []) | {
+            "team_b_picks": [one["pick_id"]],
+            "pick_terms": [{"pick_id": one["pick_id"], "pair_pick_id": two["pick_id"], **terms}],
+        }
+
+    def value(body: dict) -> int:
+        return client.post("/trades", json=body).json()["team_a"]["gets"][0]["value"]
+
+    assert value(offer(pair_better=True)) > value(offer(pair_better=False)) > 0
+
+    both = offer() | {"team_b_picks": [one["pick_id"], two["pick_id"]]}
+    assert client.post("/trades", json=both).status_code == 400  # the other pick is already in the trade
+
+
+def test_a_pair_needs_two_picks_from_the_same_year(client):
+    firsts = list(firsts_of(client, "CHI").values())
+    response = client.post("/trades", json=give_pick(firsts[0], pair_pick_id=firsts[1]["pick_id"]))
+    assert response.status_code == 400
+    assert "same round" in response.json()["detail"]
+
+
+def test_second_round_picks_can_have_conditions(client):
+    second = next(p for p in picks_of(client, "CHI") if p["round"] == 2 and p["tradable"])
+    [got] = client.post("/trades", json=give_pick(second, protected_top=15)).json()["team_b"]["gets"]
+    assert got["name"].endswith("(31-45 protected)")

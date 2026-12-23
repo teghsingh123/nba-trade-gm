@@ -29,6 +29,7 @@ from app.schemas import (
     InjuryOut,
     LineOut,
     PickOut,
+    PickTermsIn,
     PlayerSearchOut,
     TradeIdeaOut,
     TradeWhyOut,
@@ -48,6 +49,7 @@ from app.valuation.counter import Offer, find_counter
 from app.valuation.explain import Line, explain_needs, explain_pick, explain_player, explain_team
 from app.valuation.finder import get_player, pick_packages, shop_player
 from app.valuation.injury_severity import severity_of
+from app.valuation.pick_terms import own_pick, pair, protect, protection_problem, swap
 from app.valuation.picks import PickInputs, stepien_problem
 from app.valuation.roster_fit import set_roster_fit
 from app.valuation.salary_rules import trade_problems
@@ -163,6 +165,10 @@ def to_pick_out(p: PickInputs) -> PickOut:
         name=p.name,
         tradable=p.tradable,
         note=p.note,
+        protected_top=p.protected_top,
+        swap=p.swap_pick_id is not None,
+        pair_pick_id=p.pair_pick_id,
+        pair_better=p.pair_better,
     )
 
 
@@ -301,7 +307,10 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
         me, other = teams[my_id], teams[other_id]
         my_picks = [p for p in league_picks if p.owner_team_id == my_id]
         their_picks = [p for p in league_picks if p.owner_team_id == other_id]
-        return pick_packages(me, other, my_picks, league_picks), pick_packages(other, me, their_picks, league_picks)
+        return (
+            pick_packages(me, other, my_picks, league_picks, their_picks, request.use_conditions),
+            pick_packages(other, me, their_picks, league_picks, my_picks, request.use_conditions),
+        )
 
     if player.nba_team_id == my_id:
         others = [(team, rosters[tid]) for tid, team in teams.items() if tid != my_id]
@@ -365,6 +374,56 @@ class CheckedTrade:
     team_b: TeamProfile
     b_sends: list[PlayerInputs]
     b_picks: list[PickInputs]
+
+
+TeamPicks = tuple[int, str, list[PickInputs]]  # a team's id, abbreviation and the picks it sends
+
+
+def add_pick_terms(
+    terms: list[PickTermsIn], league_picks: list[PickInputs], side_a: TeamPicks, side_b: TeamPicks
+) -> tuple[list[PickInputs], list[PickInputs]]:
+    """Both sides' picks again, with the conditions asked for. A bad one is a 400."""
+    wanted = {t.pick_id: t for t in terms if t.count}
+    sent = {p.pick_id for _, _, picks in (side_a, side_b) for p in picks}
+    if len(wanted) < sum(t.count > 0 for t in terms):
+        raise HTTPException(status_code=400, detail="A pick has two sets of conditions")
+    if not wanted.keys() <= sent:
+        raise HTTPException(status_code=400, detail="There are conditions on a pick that isn't in the trade")
+    used: set[int] = set()  # the other picks that swaps and pairs already involve
+    by_id = {p.pick_id: p for p in league_picks}
+
+    def with_terms(pick: PickInputs, getter_id: int, getter: str) -> PickInputs:
+        term = wanted.get(pick.pick_id)
+        if term is None:
+            return pick
+        if term.count > 1:
+            raise HTTPException(status_code=400, detail=f"The {pick.name} can only have one condition")
+        if term.pair_pick_id is not None:
+            other = by_id.get(term.pair_pick_id)
+            if other is None or other.pick_id in sent | used or not other.tradable:
+                raise HTTPException(status_code=400, detail=f"The other pick for the {pick.name} isn't free to use")
+            if (other.owner_team_id, other.draft_year, other.round) != (pick.owner_team_id, pick.draft_year, pick.round):
+                raise HTTPException(
+                    status_code=400, detail="Better or worse of two only works for picks one team has in the same round"
+                )
+            used.add(other.pick_id)
+            return pair(pick, other, term.pair_better)
+        if term.protected_top is not None:
+            problem = protection_problem(term.protected_top, pick.round)
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
+            return protect(pick, term.protected_top)
+        own = own_pick(league_picks, getter_id, getter, pick.draft_year, pick.round)
+        if own is None or own.pick_id in sent | used:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{getter} doesn't have its own {pick.draft_year} {'first' if pick.round == 1 else 'second'} free to swap",
+            )
+        used.add(own.pick_id)
+        return swap(pick, own, getter)
+
+    (a_id, a_abbr, a_picks), (b_id, b_abbr, b_picks) = side_a, side_b
+    return [with_terms(p, b_id, b_abbr) for p in a_picks], [with_terms(p, a_id, a_abbr) for p in b_picks]
 
 
 def check_trade(trade: TradeRequest, session: Session, today: date) -> CheckedTrade:
@@ -448,9 +507,11 @@ def check_trade(trade: TradeRequest, session: Session, today: date) -> CheckedTr
     a_picks = pick_picks(trade.team_a_picks, a_id, a_abbr)
     b_picks = pick_picks(trade.team_b_picks, b_id, b_abbr)
 
+    league_picks = list(picks.values())
+    a_picks, b_picks = add_pick_terms(trade.pick_terms, league_picks, (a_id, a_abbr, a_picks), (b_id, b_abbr, b_picks))
+
     # League rules come before either GM's opinion: an illegal trade is never judged.
     problems = trade_problems(team_a, a_sends, team_b, b_sends)
-    league_picks = list(picks.values())
     for abbr, sends, gets in ((a_abbr, a_picks, b_picks), (b_abbr, b_picks, a_picks)):
         problem = stepien_problem(abbr, league_picks, sends, gets)
         if problem:
@@ -520,7 +581,11 @@ def create_trade_request(
     counter = None
     if not verdict_b.accepts:
         roster_a = [p for p in players.values() if p.nba_team_id == a_id]
-        free_picks_a = [p for p in league_picks if p.owner_team_id == a_id and p.tradable]
+        # already promised to a swap or a pair in this trade
+        promised = {p.swap_pick_id for p in b_picks} | {p.pair_pick_id for p in a_picks}
+        free_picks_a = [
+            p for p in league_picks if p.owner_team_id == a_id and p.tradable and p.pick_id not in promised
+        ]
         offer = Offer(a_sends, b_sends, a_picks, b_picks)
         counter = find_counter(team_a, roster_a, team_b, offer, league_picks, free_picks_a, today)
 
@@ -531,7 +596,7 @@ def create_trade_request(
     # Their GM is asked again here: the browser saying "they accepted" isn't proof.
     saved = trade.complete and save is not None and verdict_b.accepts
     if saved:
-        record_trade(session, save.save_id, a_id, b_id, a_sends + a_picks, b_sends + b_picks)
+        record_trade(session, save.save_id, a_id, b_id, a_sends + a_picks, b_sends + b_picks) #type: ignore
 
     return TradeResult(
         team_a=to_out(verdict_a),

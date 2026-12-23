@@ -64,11 +64,13 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     season_games = defaultdict(int)
     for line in (line for player_lines in lines.values() for line in player_lines):
         season_games[line.season] = max(season_games[line.season], line.games_played)
-    salaries, guaranteed = defaultdict(dict), defaultdict(dict)
+    salaries, guaranteed, options = defaultdict(dict), defaultdict(dict), defaultdict(dict)
     for c in session.scalars(select(Contract)):
         salaries[c.nba_player_id][c.season] = c.salary
         if c.guaranteed is not None:
             guaranteed[c.nba_player_id][c.season] = c.guaranteed
+        if c.option_type is not None:
+            options[c.nba_player_id][c.season] = c.option_type
     injuries = {
         i.nba_player_id: CurrentInjury(i.injury_type, i.expected_return_date)
         for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
@@ -101,6 +103,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             availability=availability,
             salaries=salaries[p.nba_player_id],
             guaranteed=guaranteed[p.nba_player_id],
+            options=options[p.nba_player_id],
             minutes_share=role,
             restricted=will_be_restricted(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             position=p.position,
@@ -164,11 +167,10 @@ def load_picks(
     def chances(p: DraftPick, team_id: int) -> list[float]:
         return spot_chances(p.draft_year, p.round, positions[p.draft_year][team_id], teams[team_id].abbreviation)
 
-    def market_value(p: DraftPick) -> float:
+    def all_chances(p: DraftPick) -> list[float]:
         if p.pool_rank is not None:
-            pool = [chances(p, tid) for tid in p.pool_team_ids]
-            return expected_value(ranked_chances(pool, p.pool_rank), p.round)
-        return expected_value(chances(p, p.original_team_id), p.round)
+            return ranked_chances([chances(p, tid) for tid in p.pool_team_ids], p.pool_rank)
+        return chances(p, p.original_team_id)
 
     def guaranteed_to(p: DraftPick) -> str | None:
         """Which team is sure to end up with a pick from this slot?"""
@@ -178,6 +180,7 @@ def load_picks(
             return teams[p.original_team_id].abbreviation  # a swap still leaves them the other team's pick
         return None
 
+    spots = {p.pick_id: all_chances(p) for p in rows}
     return {
         p.pick_id: PickInputs(
             pick_id=p.pick_id,
@@ -187,7 +190,8 @@ def load_picks(
             owner_team_id=p.owner_team_id,
             tradable=p.terms is PickTerms.CLEAN,
             guaranteed_to=guaranteed_to(p),
-            market_value=market_value(p),
+            market_value=expected_value(spots[p.pick_id], p.round),
+            chances=spots[p.pick_id],
             note=p.note,
             pool=tuple(teams[tid].abbreviation for tid in p.pool_team_ids or []),
             pool_rank=p.pool_rank,

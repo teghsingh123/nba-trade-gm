@@ -11,7 +11,7 @@
 //  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
 
 import { Fragment, useState } from "react"
-import { findTrades, type FinderResult, type Team } from "./api"
+import { findTrades, termsOf, type FinderResult, type Team } from "./api"
 import { formatAssets, formatSalary, formatValue } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 import { useSave } from "./save"
@@ -32,6 +32,7 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
     const [keep, setKeep] = useState<number[]>([]) // my players not to offer
 
     const [usePicks, setUsePicks] = useState(true)
+    const [useConditions, setUseConditions] = useState(true) // protections, swaps, better/worse of two
 
     const [result, setResult] = useState<FinderResult | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -74,6 +75,7 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
             max_players: maxPlayers,
             keep,
             use_picks: usePicks,
+            use_conditions: useConditions,
             save_id: saveId,
         })
             .then(setResult)
@@ -161,6 +163,22 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
                         />{" "}
                         Use draft picks to even out trades
                     </label>
+                    {usePicks && (
+                        <>
+                            <br />
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={useConditions}
+                                    onChange={(e) => {
+                                        setUseConditions(e.target.checked)
+                                        clearAnswer()
+                                    }}
+                                />{" "}
+                                Allow protections and swaps on those picks
+                            </label>
+                        </>
+                    )}
                 </p>
 
                 {goal === "get" && (
@@ -238,6 +256,7 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
                         const theirSends = idea.you_get.map((p) => p.nba_player_id)
                         const myPicks = idea.you_send_picks.map((p) => p.pick_id)
                         const theirPicks = idea.you_get_picks.map((p) => p.pick_id)
+                        const terms = termsOf([...idea.you_send_picks, ...idea.you_get_picks])
                         return (
                             // the ids together are unique to each trade, so they make a good key
                             <Fragment key={[...mySends, "for", ...theirSends].join("-")}>
@@ -250,7 +269,14 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
                                     <td>
                                         <button
                                             onClick={() =>
-                                                onTrade({ otherAbbr: idea.other_team, mySends, theirSends, myPicks, theirPicks })
+                                                onTrade({
+                                                    otherAbbr: idea.other_team,
+                                                    mySends,
+                                                    theirSends,
+                                                    myPicks,
+                                                    theirPicks,
+                                                    terms,
+                                                })
                                             }
                                         >
                                             Open trade
@@ -267,6 +293,7 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
                                                 team_b_sends: theirSends,
                                                 team_a_picks: myPicks,
                                                 team_b_picks: theirPicks,
+                                                pick_terms: terms,
                                                 save_id: saveId,
                                                 complete: false,
                                             }}

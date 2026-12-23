@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from app.models import ContractOption
 from app.valuation.injury_severity import CurrentInjury
 
 
@@ -22,4 +23,5 @@ class PlayerInputs:
     position: str = ""  # "G", "F", "C" or a mix like "G-F"
     just_joined: bool = False  # his team drafted him or took on his big contract since the summer
     guaranteed: dict[int, int] = field(default_factory=dict)  # {season: what he's owed if waived before it}, when it isn't all
+    options: dict[int, ContractOption] = field(default_factory=dict)  # {season: who decides if it happens}
     injury: CurrentInjury | None = None  # already counted in skills and availability

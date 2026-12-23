@@ -16,6 +16,7 @@ explanation.
   salary cap, salary matching and Stepien rules.
 - **Counteroffers:** when the other GM says no, it asks for a small change that would
   make it a yes, if there is one.
+- **Pick conditions:** send a pick outright, protected, as swap rights, or as the better or worse of two.
 - **Why?:** opens up any trade and shows the pieces behind each value. It's plain code, so it needs no AI.
 - **Trade Finder:** trades the other team would accept, for a player you want or one
   you're shopping.
@@ -127,6 +128,8 @@ Things it gets wrong or leaves out:
   between him and the best single thing they get back.
 - **Partly guaranteed contracts are added by hand** in `data/contract_guarantees.csv`, because the salary
   source doesn't list them. Only Kristaps Porziņģis is in there so far.
+- **A protected pick gets one try.** If it lands in the protected range, the other team gets nothing, while
+  real trades often try again the next year. The Trade Finder only uses a condition when no plain pick works or it saves $5M or more.
 - **Trade exceptions aren't counted.** Some trades the site blocks could be legal with one.
 - **Two prices are judgment.** Players 23 and younger keep their full trade price with every team, and a
   draft pick loses 8% for each year of waiting.

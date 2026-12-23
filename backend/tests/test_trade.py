@@ -214,9 +214,15 @@ def test_a_team_wants_extra_for_a_player_it_just_got():
 
 
 def test_no_extra_for_a_new_player_on_a_one_year_deal():
-    assert new_player_extra(replace(make_player("Rental", 0.12, 30, [15 * M]), just_joined=True)) == 0
+    assert new_player_extra(replace(make_player("Rental", 0.12, 30, [15 * M]), just_joined=True), 30 * M) == 0
 
 
 def test_the_extra_goes_by_the_new_deal_not_this_seasons_salary():
     extended = replace(make_player("Extended", 0.12, 24, [6 * M, 19 * M, 21 * M]), just_joined=True)
-    assert new_player_extra(extended) == pytest.approx(20 * M)
+    assert new_player_extra(extended, 50 * M) == pytest.approx(20 * M)
+
+
+@pytest.mark.parametrize("value, extra", [(-8 * M, 0), (4 * M, 20 * M), (90 * M, 20 * M)])
+def test_nobody_wants_extra_for_a_player_they_would_like_to_lose(value, extra):
+    new = replace(make_player("New", 0.1, 27, [20 * M] * 3), just_joined=True)
+    assert new_player_extra(new, value) == extra

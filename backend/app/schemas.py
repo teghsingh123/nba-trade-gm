@@ -53,6 +53,11 @@ class PickOut(BaseModel):
     name: str  # "SAC 2027 first-round pick"
     tradable: bool  # False = it has swaps, protections or conditions
     note: str | None  # those conditions, as published
+    # A condition this trade puts on it (see PickTermsIn). name already says it in words.
+    protected_top: int | None = None
+    swap: bool = False
+    pair_pick_id: int | None = None
+    pair_better: bool = False
 
 
 class FreeAgentOut(BaseModel):
@@ -73,6 +78,7 @@ class FinderRequest(BaseModel):
     max_players: int = Field(default=2, ge=1, le=3)  # biggest package to try
     keep: list[int] = []  # your players the finder must not offer
     use_picks: bool = True  # may either team add draft picks to even out a trade?
+    use_conditions: bool = True  # may one of those picks be protected, a swap, or one of two?
     save_id: uuid.UUID | None = None  # search your save's league instead of the real one
 
 
@@ -97,6 +103,21 @@ class FinderResult(BaseModel):
     ideas: list[TradeIdeaOut]
 
 
+class PickTermsIn(BaseModel):
+    """One condition on a pick in the trade: a protection, a swap, or the better or worse of two."""
+
+    pick_id: int
+    protected_top: int | None = None  # 5 = the sender keeps it if it lands in the top 5 of its round
+    swap: bool = False  # True = only the right to swap picks that year
+    pair_pick_id: int | None = None  # the sender's other pick that year: only one of the two is sent
+    pair_better: bool = False  # True = the better of the two, False = the worse
+
+    @property
+    def count(self) -> int:
+        """How many conditions this asks for."""
+        return (self.protected_top is not None) + self.swap + (self.pair_pick_id is not None)
+
+
 class TradeRequest(BaseModel):
     team_a: str
     team_a_sends: list[int]
@@ -104,6 +125,7 @@ class TradeRequest(BaseModel):
     team_b_sends: list[int]
     team_a_picks: list[int] = []  # pick_ids
     team_b_picks: list[int] = []
+    pick_terms: list[PickTermsIn] = []  # picks that aren't listed here have no conditions
     save_id: uuid.UUID | None = None  # your save: its rosters are used instead of the real ones
     complete: bool = False  # False = just ask their GM. True = make the trade, if they still accept
 

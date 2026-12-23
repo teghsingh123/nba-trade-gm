@@ -30,7 +30,7 @@ from app.config import settings
 from app.valuation.counter import Counter
 from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
+from app.valuation.team_lens import STAR_PIE, TeamProfile, expected_deal, player_value
 from app.valuation.trade import PlayerValue, TeamVerdict
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 
@@ -60,6 +60,10 @@ contract details. Only a player who leaves your team takes his contract off your
 books: one who joins you brings his contract with him. A draft pick is named by the team whose record decides where \
 it lands: a bad team's pick is worth more, and nobody knows who it will become. \
 "Least favorable of" several teams means the worst of their picks that year. \
+"Top-5 protected" means the team sending the pick keeps it if it lands in the top five. \
+"31-45 protected" is the same for a second-round pick. \
+"Swap rights" mean the team getting them may trade its own pick that year for that one. \
+"Better of" or "worse of" two picks means only one of them is sent, once it's known where they land. \
 Talk about value in plain words ("too much money for too many \
 years"), not raw dollar figures. Plain text only, no lists or markdown.\
 """
@@ -217,6 +221,7 @@ def _trade_brief(
                 for a in counter.you_add
             ],
             "they_no_longer_send": [a.name for a in counter.you_keep],
+            "they_drop_the_conditions_on": [p.plain_name for p in picks_without_conditions(counter)],
             "you_no_longer_send": [a.name for a in counter.they_keep],
         }
     return "Here is the proposed trade and your front office's verdict:\n" + json.dumps(brief, indent=2)
@@ -261,6 +266,8 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "position": player.position,
         "your_depth_at_his_position": position_need(player, gm_team),
         "contract_years_left": len(player.salaries),
+        # he could earn more elsewhere, so nothing from that season on counts in his value
+        "expected_to_opt_out_of_season": expected_deal(player).opts_out,
         "restricted_free_agent_after": player.restricted,  # his team can match any offer
         "often_injured": player.durability < 0.9,
         "injury": {
@@ -286,6 +293,12 @@ def format_names(names: list[str]) -> str:
     return names[0] if names else ""
 
 
+def picks_without_conditions(counter: Counter) -> list[PickInputs]:
+    """The picks you offered with a condition, that they want outright."""
+    offered = {a.pick_id for a in counter.you_keep if isinstance(a, PickInputs)}
+    return [a for a in counter.you_add if isinstance(a, PickInputs) and a.pick_id in offered]
+
+
 def counter_sentence(counter: Counter) -> str:
     """The counteroffer in one plain sentence, for when Claude isn't available.
 
@@ -298,13 +311,18 @@ def counter_sentence(counter: Counter) -> str:
     def names(assets: list[PlayerInputs | PickInputs]) -> str:
         return format_names([f"the {a.name}" if isinstance(a, PickInputs) else a.name for a in assets])
 
+    unlocked = picks_without_conditions(counter)
+    add = [a for a in counter.you_add if a not in unlocked]
+    unlocked_ids = {p.pick_id for p in unlocked}
+    keep = [a for a in counter.you_keep if getattr(a, "pick_id", None) not in unlocked_ids]
+
     changes = []
-    if counter.you_add:
-        added = names(counter.you_add)
-        if counter.you_keep:
-            changes.append(f"send {added} instead of {names(counter.you_keep)}")
-        else:
-            changes.append(f"add {added}")
+    if add and keep:
+        changes.append(f"send {names(add)} instead of {names(keep)}")
+    elif add:
+        changes.append(f"add {names(add)}")
+    if unlocked:
+        changes.append(f"send {names(unlocked)} with no conditions")
     if counter.they_keep:
         changes.append(f"let us keep {names(counter.they_keep)}")
     return f"If you {' and '.join(changes)}, we have a deal."

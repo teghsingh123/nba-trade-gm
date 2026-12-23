@@ -14,8 +14,8 @@
 //  Utah Jazz: "We'll pass. ... If you add the GSW 2029 first-round pick, we have a deal."
 //  Their counteroffer: ...   [Accept and complete trade] [Edit it first]
 
-import { useState } from "react"
-import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict, type TradeRequest } from "./api"
+import { Fragment, useState } from "react"
+import { ApiError, proposeTrade, termsOf, type Counteroffer, type DraftPick, type PickTerms, type RosterPlayer, type Team, type TradeResult, type TeamVerdict, type TradeRequest } from "./api"
 import { formatAssets, formatInjury, formatSalary, formatValue } from "./format"
 import { useSave } from "./save"
 import TradeWhy from "./TradeWhy"
@@ -31,6 +31,7 @@ type Offer = {
     theirSends: number[]
     myPicks: number[] // pick ids
     theirPicks: number[]
+    terms?: PickTerms[] // protections, swaps and pairs; picks not listed have none
 }
 
 type Props = { myTeam: Team; teams: Team[]; start: TradeStart | null }
@@ -44,12 +45,15 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
     const [theirSends, setTheirSends] = useState<number[]>(start?.theirSends ?? [])
     const [myPicks, setMyPicks] = useState<number[]>(start?.myPicks ?? []) // pick ids
     const [theirPicks, setTheirPicks] = useState<number[]>(start?.theirPicks ?? [])
+    const [terms, setTerms] = useState<PickTerms[]>(start?.terms ?? []) // for both sides' picks
     const [result, setResult] = useState<TradeResult | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [sending, setSending] = useState(false)
     const [done, setDone] = useState<TradeResult | null>(null) // the trade just completed
 
     const otherTeam = otherTeams.find((t) => t.abbreviation === otherAbbr)!
+    const mine = usePicks(myTeam.abbreviation)
+    const theirs = usePicks(otherAbbr)
 
     // Picking a new team starts a new trade: clear their players and the old answer.
     // (Done here, in the event handler, not in a useEffect: it's caused by the click.)
@@ -57,6 +61,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setOtherAbbr(abbr)
         setTheirSends([])
         setTheirPicks([])
+        setTerms([]) // a swap depends on the other team's picks
         clearAnswer()
     }
 
@@ -75,6 +80,11 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         }
     }
 
+    function changeTerms(changed: PickTerms) {
+        setTerms([...terms.filter((t) => t.pick_id !== changed.pick_id), changed])
+        clearAnswer()
+    }
+
     function toRequest(trade: Offer, complete: boolean): TradeRequest {
         return {
             team_a: myTeam.abbreviation,
@@ -83,6 +93,8 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             team_b_sends: trade.theirSends,
             team_a_picks: trade.myPicks,
             team_b_picks: trade.theirPicks,
+            // a pick that was unticked again may still have terms
+            pick_terms: (trade.terms ?? []).filter((t) => [...trade.myPicks, ...trade.theirPicks].includes(t.pick_id)),
             save_id: saveId,
             complete,
         }
@@ -121,6 +133,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setTheirSends(trade.theirSends)
         setMyPicks(trade.myPicks)
         setTheirPicks(trade.theirPicks)
+        setTerms(trade.terms ?? [])
         clearAnswer()
     }
 
@@ -146,13 +159,29 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
                         <td style={{ border: "none", verticalAlign: "top", paddingLeft: 0 }}>
                             <h3>You send ({myTeam.nickname})</h3>
                             <PlayerList team={myTeam.abbreviation} picked={mySends} onChange={changing(setMySends)} />
-                            <DraftPickList team={myTeam.abbreviation} picked={myPicks} onChange={changing(setMyPicks)} />
+                            <DraftPickList
+                                {...mine}
+                                picked={myPicks}
+                                onChange={changing(setMyPicks)}
+                                getter={otherAbbr}
+                                getterPicks={theirs.picks}
+                                terms={terms}
+                                onTerms={changeTerms}
+                            />
                         </td>
                         <td style={{ border: "none", verticalAlign: "top" }}>
                             <h3>They send ({otherTeam.nickname})</h3>
                             {/* key: a new team gets a fresh list */}
                             <PlayerList key={otherAbbr} team={otherAbbr} picked={theirSends} onChange={changing(setTheirSends)} />
-                            <DraftPickList team={otherAbbr} picked={theirPicks} onChange={changing(setTheirPicks)} />
+                            <DraftPickList
+                                {...theirs}
+                                picked={theirPicks}
+                                onChange={changing(setTheirPicks)}
+                                getter={myTeam.abbreviation}
+                                getterPicks={mine.picks}
+                                terms={terms}
+                                onTerms={changeTerms}
+                            />
                         </td>
                     </tr>
                 </tbody>
@@ -166,7 +195,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             </p>
 
             <p>
-                <button onClick={() => send({ mySends, theirSends, myPicks, theirPicks }, false)} disabled={sending || nothingPicked}>
+                <button onClick={() => send({ mySends, theirSends, myPicks, theirPicks, terms }, false)} disabled={sending || nothingPicked}>
                     {sending && !result ? "Waiting for their GM..." : "Propose trade"}
                 </button>
             </p>
@@ -176,12 +205,12 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             {result && (
                 <TradeAnswer
                     result={result}
-                    trade={toRequest({ mySends, theirSends, myPicks, theirPicks }, false)}
+                    trade={toRequest({ mySends, theirSends, myPicks, theirPicks, terms }, false)}
                     myTeam={myTeam}
                     otherTeam={otherTeam}
                     canComplete={saveId !== null}
                     completing={sending}
-                    onComplete={() => send({ mySends, theirSends, myPicks, theirPicks }, true)}
+                    onComplete={() => send({ mySends, theirSends, myPicks, theirPicks, terms }, true)}
                     onAcceptCounter={(trade) => send(trade, true)}
                     onEditCounter={fillIn}
                 />
@@ -237,10 +266,20 @@ function PlayerList({ team, picked, onChange }: ListProps) {
     )
 }
 
-/** One team's draft picks with a checkbox each. Picks with conditions are listed but can't be ticked. */
-function DraftPickList({ team, picked, onChange }: ListProps) {
-    const { loading, picks, error } = usePicks(team)
+type PickListProps = {
+    loading: boolean
+    picks: DraftPick[]
+    error: string | null
+    picked: number[]
+    onChange: (ids: number[]) => void
+    getter: string // the team getting these picks, "MEM"
+    getterPicks: DraftPick[] // a swap needs its own pick that year
+    terms: PickTerms[]
+    onTerms: (changed: PickTerms) => void
+}
 
+/** One team's draft picks with a checkbox each. Picks with conditions are listed but can't be ticked. */
+function DraftPickList({ loading, picks, error, picked, onChange, getter, getterPicks, terms, onTerms }: PickListProps) {
     if (loading) return <p>Loading draft picks...</p>
     if (error) return <p className="bad">Could not load the draft picks: {error}</p>
 
@@ -261,14 +300,38 @@ function DraftPickList({ team, picked, onChange }: ListProps) {
                         {free
                             .filter((p) => p.round === round)
                             .map((p) => (
-                                <label key={p.pick_id}>
-                                    <input
-                                        type="checkbox"
-                                        checked={picked.includes(p.pick_id)}
-                                        onChange={() => toggle(p.pick_id)}
-                                    />{" "}
-                                    {p.draft_year} {p.origin}
-                                </label>
+                                <div key={p.pick_id}>
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            checked={picked.includes(p.pick_id)}
+                                            onChange={() => toggle(p.pick_id)}
+                                        />{" "}
+                                        {p.draft_year} {p.origin}
+                                    </label>
+                                    {picked.includes(p.pick_id) && (
+                                        <TermsSelect
+                                            pick={p}
+                                            terms={terms.find((t) => t.pick_id === p.pick_id)}
+                                            canSwap={getterPicks.some(
+                                                (own) =>
+                                                    own.round === round &&
+                                                    own.tradable &&
+                                                    own.origin === getter &&
+                                                    own.draft_year === p.draft_year,
+                                            )}
+                                            pairs={picks.filter(
+                                                (other) =>
+                                                    other.pick_id !== p.pick_id &&
+                                                    other.round === round &&
+                                                    other.tradable &&
+                                                    other.draft_year === p.draft_year,
+                                            )}
+                                            getter={getter}
+                                            onChange={onTerms}
+                                        />
+                                    )}
+                                </div>
                             ))}
                     </div>
                 </div>
@@ -287,6 +350,85 @@ function DraftPickList({ team, picked, onChange }: ListProps) {
                 </details>
             )}
         </>
+    )
+}
+
+// How many spots from the start of the round are protected.
+// The NBA doesn't allow top-12 to top-15 protections on newly traded first-rounders.
+const PROTECTIONS: Record<number, number[]> = {
+    1: [1, 2, 3, 4, 5, 8, 10, 16, 20],
+    2: [5, 10, 15, 20, 25],
+}
+
+/** "Top-5", or "31-45" for a second-round pick. */
+function protectionName(round: number, top: number) {
+    return round === 1 ? `Top-${top}` : `31-${30 + top}`
+}
+
+type TermsSelectProps = {
+    pick: DraftPick
+    terms: PickTerms | undefined
+    canSwap: boolean
+    pairs: DraftPick[] // the same team's other picks that year
+    getter: string
+    onChange: (changed: PickTerms) => void
+}
+
+/** Under a ticked pick: send it outright, protect it, give swap rights, or send the better or worse of two. */
+function TermsSelect({ pick, terms, canSwap, pairs, getter, onChange }: TermsSelectProps) {
+    // A <select> only holds text, so: "" = no conditions, "swap", "5" = a top-5 protection,
+    // "better 12" / "worse 12" = the better or worse of this pick and pick 12.
+    let value = String(terms?.protected_top ?? "")
+    if (terms?.swap) value = "swap"
+    if (terms?.pair_pick_id != null) value = `${terms.pair_better ? "better" : "worse"} ${terms.pair_pick_id}`
+
+    function change(chosen: string) {
+        const none = { pick_id: pick.pick_id, protected_top: null, swap: false, pair_pick_id: null, pair_better: false }
+        const [kind, otherId] = chosen.split(" ")
+        if (chosen === "") onChange(none)
+        else if (kind === "swap") onChange({ ...none, swap: true })
+        else if (otherId) onChange({ ...none, pair_pick_id: Number(otherId), pair_better: kind === "better" })
+        else onChange({ ...none, protected_top: Number(chosen) })
+    }
+
+    function hint() {
+        if (terms?.swap) return `${getter} may trade its own ${pick.draft_year} pick for this one if it lands higher.`
+        if (terms?.pair_pick_id != null) {
+            return `${getter} gets whichever lands ${terms.pair_better ? "higher" : "lower"}. The other one stays.`
+        }
+        const top = terms?.protected_top ?? 0
+        const range = pick.round === 1 ? `in the top ${top}` : `from 31 to ${30 + top}`
+        return `If it lands ${range}, it isn't sent and ${getter} gets nothing for it.`
+    }
+
+    return (
+        <div>
+            <select
+                value={value}
+                onChange={(e) => change(e.target.value)}
+                aria-label={`Conditions on the ${pick.name}`}
+            >
+                <option value="">No conditions</option>
+                {PROTECTIONS[pick.round].map((top) => (
+                    <option key={top} value={top}>
+                        {protectionName(pick.round, top)} protected
+                    </option>
+                ))}
+                {canSwap && <option value="swap">Swap rights only</option>}
+                {pairs.map((other) => (
+                    <Fragment key={other.pick_id}>
+                        <option value={`better ${other.pick_id}`}>Better of this and {other.origin}</option>
+                        <option value={`worse ${other.pick_id}`}>Worse of this and {other.origin}</option>
+                    </Fragment>
+                ))}
+            </select>
+            {value !== "" && (
+                <small>
+                    <br />
+                    {hint()}
+                </small>
+            )}
+        </div>
     )
 }
 
@@ -399,6 +541,7 @@ function CounterBox({
         theirSends: counter.team_b_sends.map((p) => p.nba_player_id),
         myPicks: counter.team_a_picks.map((p) => p.pick_id),
         theirPicks: counter.team_b_picks.map((p) => p.pick_id),
+        terms: termsOf([...counter.team_a_picks, ...counter.team_b_picks]),
     }
 
     return (

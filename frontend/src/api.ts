@@ -64,6 +64,11 @@ export type DraftPick = {
   name: string // "SAC 2027 first-round pick"
   tradable: boolean // false = it has swaps, protections or conditions
   note: string | null // those conditions
+  // A condition this trade puts on it (see PickTerms). The name already says it in words.
+  protected_top: number | null
+  swap: boolean
+  pair_pick_id: number | null
+  pair_better: boolean
 }
 
 export type FinderRequest = {
@@ -71,6 +76,7 @@ export type FinderRequest = {
   player_id: number // on your team = shop him; on another team = go get him
   max_players: number
   keep: number[] // your players the finder must not offer
+  use_conditions: boolean // may one of those picks be protected, a swap, or one of two?
   use_picks: boolean // may draft picks be added to even out a trade?
   save_id: string | null // null = the real rosters
 }
@@ -96,6 +102,28 @@ export type FinderResult = {
   ideas: TradeIdea[]
 }
 
+// One condition on a pick in a trade: a protection, a swap, or the better or worse of two.
+export type PickTerms = {
+  pick_id: number
+  protected_top: number | null // 5 = the sender keeps it if it lands in the top 5 of its round
+  swap: boolean // true = only the right to swap picks that year
+  pair_pick_id: number | null // the sender's other pick that year: only one of the two is sent
+  pair_better: boolean // true = the better of the two, false = the worse
+}
+
+/** The conditions already on some picks, ready to send in a trade. */
+export function termsOf(picks: DraftPick[]): PickTerms[] {
+  return picks
+    .filter((p) => p.swap || p.protected_top !== null || p.pair_pick_id !== null)
+    .map((p) => ({
+      pick_id: p.pick_id,
+      protected_top: p.protected_top,
+      swap: p.swap,
+      pair_pick_id: p.pair_pick_id,
+      pair_better: p.pair_better,
+    }))
+}
+
 export type TradeRequest = {
   team_a: string
   team_a_sends: number[] // nba_player_ids; [] = nothing
@@ -103,6 +131,7 @@ export type TradeRequest = {
   team_b_sends: number[]
   team_a_picks: number[] // pick_ids
   team_b_picks: number[]
+  pick_terms: PickTerms[] // picks that aren't listed here have no conditions
   save_id: string | null // null = the real rosters
   complete: boolean // false = just ask their GM; true = make the trade, stored in the save
 }

@@ -37,9 +37,11 @@ EXPECTED_PLAYING_TIME = 0.9 * 0.76
 # For cheap veterans with limited minutes: how far to move down toward what they're paid.
 # Teams paid players like this even less than our stats at half strength said, and in past
 # seasons the ones playing 24 to 28 minutes gave only 56% of the value we expected two
-# years later. That's 19 players, so 0.75 is partly judgment.
-LOW_PAY_TRUST = 0.75
-LIMITED_MPG = 18  # full effect at or below this many minutes a game...
+# years later. That's only 19 players, so the exact strength is judgment. It was 0.75 with
+# full effect at 18 minutes, and Golden State paid a first-round pick for Tre Jones
+# ($8M, 23 minutes), who would really cost about two seconds.
+LOW_PAY_TRUST = 1.0
+LIMITED_MPG = 22  # full effect at or below this many minutes a game...
 FULL_MPG = 30  # ...fading to none here: a coach who plays him this much believes in him
 NEAR_MAX_SALARY = 35_000_000  # max contracts start around $40M: pay this high was limited by the rules
 ROOKIE_DEAL_SEASONS = 4
@@ -98,7 +100,7 @@ def just_extended(draft_year: int | None, draft_pick: int | None, salaries: dict
 
 
 def limited_role(minutes_share: float) -> float:
-    """1.0 = 18 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
+    """1.0 = 22 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
     minutes = minutes_share * STARTER_MINUTES
     return min(max((FULL_MPG - minutes) / (FULL_MPG - LIMITED_MPG), 0.0), 1.0)
 
@@ -112,8 +114,8 @@ def skill_with_contract(
 
     Example: Camara, stats 0.076, $18.1M a year with 4 seasons left
         -> 0.076 + 0.75 * (0.113 - 0.076) = 0.104
-    Example: Ty Jerome, stats 0.202, $9.2M, 22 minutes a game
-        -> 0.202 - 0.75 * 0.66 * (0.202 - 0.093) = 0.148
+    Example: Ty Jerome, stats 0.202, $9.2M, 23 minutes a game
+        -> 0.202 - 1.0 * 0.89 * (0.202 - 0.093) = 0.105
     """
     if not salaries:
         return skill
