@@ -25,11 +25,11 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import combinations
 
-from app.valuation.picks import PickInputs, pick_value, stepien_problem
+from app.valuation.picks import PickInputs, pick_cost, pick_value, stepien_problem
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra, picks_replace
 
 MAX_MOVES = 2
 MOST_YOU_MIGHT_OVERPAY = 10_000_000  # judgment: people do pay a little extra for a player they want
@@ -110,14 +110,20 @@ def find_counter(
     to_you = {k: value(a, you) for k, a in assets.items()}
     to_them = {k: value(a, them) for k, a in assets.items()}
 
+    # A pick costs a team more to give up than it's worth to get (see pick_cost).
+    def cost(values: dict[tuple, float], team: TeamProfile) -> dict[tuple, float]:
+        return {k: pick_cost(a, team) if isinstance(a, PickInputs) else values[k] for k, a in assets.items()}
+
+    from_you, from_them = cost(to_you, you), cost(to_them, them)
+
     main_ask = max(asked_keys, key=lambda k: to_you[k], default=None)
     moves = [Move(add=_key(a)) for a in more]
     moves += [Move(add=_key(a), remove=_key(p)) for a in more if isinstance(a, PlayerInputs) for p in offer.you_send]
     moves += [Move(add=_key(clean), remove=_key(offered)) for offered, clean in unlocked]
     moves += [Move(withhold=k) for k in asked_keys if k != main_ask]
 
-    def net(values: dict[tuple, float], gets: set, gives: set) -> float:
-        return sum(values[k] for k in gets) - sum(values[k] for k in gives)
+    def net(values: dict[tuple, float], costs: dict[tuple, float], gets: set, gives: set) -> float:
+        return sum(values[k] for k in gets) - sum(costs[k] for k in gives)
 
     candidates = []
     for count in range(1, MAX_MOVES + 1):
@@ -128,11 +134,13 @@ def find_counter(
             if len(add) + len(withhold) < count or len(remove) < sum(m.remove is not None for m in group):
                 continue  # two moves touch the same player, so it's really a smaller change
             yours, theirs = (sent_keys - remove) | add, asked_keys - withhold
-            their_net = net(to_them, yours, theirs)
-            your_net = net(to_you, theirs, yours)
+            their_net = net(to_them, from_them, yours, theirs)
+            your_net = net(to_you, from_you, theirs, yours)
+            best = max((k for k in theirs if k[0] == "player"), key=lambda k: to_them[k], default=None)
+            picks_count = best is None or picks_replace(assets[best])
             needed = net_needed(
-                max((to_them[k] for k in theirs if k[0] == "player"), default=0.0),
-                max((to_them[k] for k in yours), default=0.0),
+                to_them[best] if best else 0.0,
+                max((to_them[k] for k in yours if picks_count or k[0] == "player"), default=0.0),
             ) + sum(new_player_extra(assets[k], to_them[k]) for k in theirs if k[0] == "player")
             most_you_pay = MOST_YOU_MIGHT_OVERPAY + needed - ACCEPT_MARGIN
             if their_net >= needed and your_net >= -most_you_pay:

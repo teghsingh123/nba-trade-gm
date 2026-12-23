@@ -110,6 +110,9 @@ class Player(Base):
     draft_year: Mapped[int | None]  # NULL = undrafted (from load_draft)
     draft_pick: Mapped[int | None]  # 1 to 60, counting through both rounds
     joined_on: Mapped[date | None]  # when his team signed or traded for him (NULL = drafted by them)
+    # League rules (see trade_dates in scripts/load_players.py). NULL = no rule applies.
+    banned_until: Mapped[date | None]  # he can't be traded before this day
+    alone_until: Mapped[date | None]  # before this day, his salary can't be added to a teammate's
 
 
 class Contract(Base):

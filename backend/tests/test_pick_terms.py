@@ -8,6 +8,7 @@ from app.models import TeamDirection
 from app.valuation.counter import Offer, find_counter
 from app.valuation.pick_terms import own_pick, pair, protect, protection_problem, swap
 from app.valuation.picks import PickInputs, expected_value, spot_chances, stepien_problem
+from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import TeamProfile
 
 THEM = TeamProfile("THM", TeamDirection.REBUILDING)
@@ -61,11 +62,12 @@ def test_stepien_counts_a_protected_pick_as_gone_but_not_a_swap():
 
 
 def test_they_can_ask_for_the_pick_without_its_protection():
-    """A fair swap of picks, except for the protection."""
-    target = first(9, 2028, "THM", 2, position=9)
+    """A good veteran for a pick is fair, except for the protection."""
+    veteran = PlayerInputs(9, "Vet", 2, 30, [0.13] * 6, [1.0] * 6, {2026: 20_000_000, 2027: 20_000_000})
+    buyer = TeamProfile("YOU", TeamDirection.BUYING, payroll=100_000_000)
     offered = protect(BAD_TEAM, 10)
-    offer = Offer(you_send=[], they_send=[], your_picks=[offered], their_picks=[target])
-    counter = find_counter(YOU, [], THEM, offer, [BAD_TEAM, target], [BAD_TEAM], date(2026, 12, 23))
+    offer = Offer(you_send=[], they_send=[veteran], your_picks=[offered], their_picks=[])
+    counter = find_counter(buyer, [], THEM, offer, [BAD_TEAM], [BAD_TEAM], date(2026, 12, 23))
     assert counter.you_add == [BAD_TEAM]
     assert counter.you_keep == [offered]
     assert counter.offer.your_picks == [BAD_TEAM]

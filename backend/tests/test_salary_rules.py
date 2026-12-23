@@ -1,5 +1,8 @@
 """Tests for the salary matching rules (app/valuation/salary_rules.py)."""
 
+from dataclasses import replace
+from datetime import date
+
 import pytest
 
 from app.models import TeamDirection
@@ -91,3 +94,33 @@ def test_draymond_for_garland_and_gordon_is_blocked():
 def test_both_teams_are_checked():
     problems = trade_problems(team(190 * M), players(10 * M), team(190 * M), players(40 * M))
     assert len(problems) == 1  # the team taking $40M for $10M; the other one saves money
+
+
+# --- players who have to wait ---------------------------------------------------
+
+NEXT_YEAR = date(2027, 2, 10)
+
+
+def test_a_player_who_just_signed_cannot_be_traded():
+    [signed] = players(6 * M)
+    signed = replace(signed, name="Signed", banned_until=NEXT_YEAR)
+    [problem] = trade_problems(team(190 * M), [signed], team(190 * M), players(6 * M))
+    assert "Signed" in problem and "February 10" in problem
+
+
+def test_a_player_just_traded_for_cannot_be_combined():
+    """Denver, Hachimura and Strawther for Porzingis."""
+    hachimura, strawther = players(14 * M, 4.8 * M)
+    hachimura = replace(hachimura, alone_until=NEXT_YEAR)
+    denver = team(FIRST_APRON + 5 * M)
+    assert salary_problem(denver, [hachimura, strawther], players(18.5 * M)) is not None
+    assert salary_problem(denver, [replace(hachimura, alone_until=None), strawther], players(18.5 * M)) is None
+
+
+def test_he_can_still_be_traded_when_his_salary_is_enough_alone():
+    new, other = players(14 * M, 4.8 * M)
+    new = replace(new, alone_until=NEXT_YEAR)
+    assert salary_problem(team(FIRST_APRON + 5 * M), [new], players(14 * M)) is None
+    assert salary_problem(team(FIRST_APRON + 5 * M), [new, other], players(13 * M, 4 * M)) is None
+    assert salary_problem(team(190 * M), [new, other], players(20 * M)) is None  # under the apron, $14M brings back $23M
+    assert salary_problem(team(SALARY_CAP - 20 * M), [new, other], players(30 * M)) is None  # cap room

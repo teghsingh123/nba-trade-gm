@@ -532,8 +532,10 @@ def explain_trade(trade: TradeRequest, session: Session = Depends(get_session)):
     def lines_out(lines: list[Line]) -> list[LineOut]:
         return [LineOut(label=line.label, amount=round(line.amount)) for line in lines]
 
-    def reasons(team: TeamProfile, sent: list[PlayerInputs], picks: list[PickInputs]) -> list[ReasonOut]:
-        found = [explain_player(p, team, today) for p in sent] + [explain_pick(p, team) for p in picks]
+    def reasons(
+        team: TeamProfile, sent: list[PlayerInputs], picks: list[PickInputs], giving: bool = False
+    ) -> list[ReasonOut]:
+        found = [explain_player(p, team, today) for p in sent] + [explain_pick(p, team, giving) for p in picks]
         return [ReasonOut(name=r.name, value=round(r.value), lines=lines_out(r.lines), facts=r.facts) for r in found]
 
     def side(team: TeamProfile, verdict: TeamVerdict, gets: tuple, gives: tuple) -> SideWhyOut:
@@ -541,7 +543,7 @@ def explain_trade(trade: TradeRequest, session: Session = Depends(get_session)):
             team=team.abbreviation,
             about=explain_team(team),
             gets=reasons(team, *gets),
-            gives=reasons(team, *gives),
+            gives=reasons(team, *gives, giving=True),
             net=round(verdict.net),
             needs=round(verdict.needs),
             needs_lines=lines_out(explain_needs(verdict, gives[0])),

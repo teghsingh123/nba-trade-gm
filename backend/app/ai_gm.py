@@ -209,7 +209,9 @@ def _trade_brief(
     }
     if verdict.best_given:
         brief["why_the_minimum_is_higher"] = (
-            f"{verdict.best_given} is worth more to you than any one thing you'd get back, so you want extra for him"
+            f"{verdict.best_given} is a good young player and picks don't replace him, so you want a player as good back or a lot extra"
+            if verdict.players_only
+            else f"{verdict.best_given} is worth more to you than any one thing you'd get back, so you want extra for him"
         )
     if verdict.just_joined:
         brief["you_just_got"] = f"You signed, extended, traded for or drafted {format_names(verdict.just_joined)} only months ago, so you want extra to move on"

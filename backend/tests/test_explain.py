@@ -6,7 +6,7 @@ import pytest
 
 from app.models import TeamDirection
 from app.valuation.explain import explain_needs, explain_pick, explain_player
-from app.valuation.picks import PickInputs, pick_value
+from app.valuation.picks import PickInputs, pick_cost, pick_value
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import TeamProfile, player_value
 from app.valuation.trade import judge_side
@@ -45,6 +45,9 @@ def test_pick_lines_add_up_to_the_value(direction):
     why = explain_pick(pick, team)
     assert why.value == pick_value(pick, team)
     assert sum(line.amount for line in why.lines) == pytest.approx(why.value, abs=SMALL)
+    giving = explain_pick(pick, team, giving=True)
+    assert giving.value == pick_cost(pick, team) > why.value
+    assert sum(line.amount for line in giving.lines) == pytest.approx(giving.value, abs=SMALL)
 
 
 def test_facts_mention_what_changed_his_price():

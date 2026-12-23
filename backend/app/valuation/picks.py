@@ -259,6 +259,17 @@ def pick_value(pick: PickInputs, team: TeamProfile) -> float:
     return pick.market_value * team_share(pick, team) * WAITING_FADE ** (pick.draft_year - NEXT_DRAFT)
 
 
+def pick_cost(pick: PickInputs, team: TeamProfile) -> float:
+    """What it costs THIS team to give a pick up: at least what other teams would pay.
+
+    pick_value() counts a pick for less if the team only cares about winning now, or if the
+    draft is years away. That's fair for a team GETTING one. But no GM gives a first away
+    for less than its price just because he won't be there to use it. Without this, Golden
+    State counted its $29M 2033 first as $17M and spent it on backup centers.
+    """
+    return max(pick_value(pick, team), pick.market_value)
+
+
 def stepien_problem(
     team: str, picks: list[PickInputs], sends: list[PickInputs], gets: list[PickInputs]
 ) -> str | None:

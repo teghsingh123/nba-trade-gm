@@ -4,7 +4,8 @@ For each team:
 
     net = value of what it gets  -  value of what it gives   (players and draft picks)
 
-both measured with player_value() and pick_value() for THAT team. A team accepts only if its
+both measured with player_value() and pick_value() for THAT team (pick_cost() for a pick
+it gives). A team accepts only if its
 net is at least ACCEPT_MARGIN: real GMs don't take a dead-even deal, since
 every trade has risk and hassle. It needs more than that to give up the best player in
 the deal (see net_needed) or a player it just got (see new_player_extra).
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from app.valuation.contract_signal import salary_after_this_season
-from app.valuation.picks import PickInputs, pick_value
+from app.valuation.picks import PickInputs, pick_cost, pick_value
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import TeamProfile, player_value
 
@@ -30,12 +31,18 @@ ACCEPT_MARGIN = 5_000_000  # a team needs to gain at least $5M of value to say y
 # up AJ Dybantsa, the #1 pick, for Ty Jerome and two firsts. The size is judgment.
 BEST_PLAYER_PREMIUM = 0.5
 
+# A pick can stand in for a veteran, but not for a good young player: he's what a team hopes
+# its pick turns into, and he's already there. So when the best player given is this young,
+# only a player counts as the best thing back. Without this, Chicago gave up Matas Buzelis
+# for one first-round pick. The age is judgment.
+YOUNG_CORE_AGE = 24
+
 
 def net_needed(best_given: float, best_received: float) -> float:
     """How much a team has to gain before it says yes.
 
     best_given is the most valuable PLAYER it gives up; best_received is the most valuable
-    single player or pick it gets back. The bigger the step down, the more it needs.
+    single player or pick it gets back (only players, if picks_replace() says so). The bigger the step down, the more it needs.
 
     Examples:
         gives a $60M player, gets a $70M one           -> $5M, the usual
@@ -44,6 +51,11 @@ def net_needed(best_given: float, best_received: float) -> float:
     """
     step_down = max(best_given, 0.0) - max(best_received, 0.0)
     return ACCEPT_MARGIN + BEST_PLAYER_PREMIUM * max(step_down, 0.0)
+
+
+def picks_replace(player: PlayerInputs) -> bool:
+    """Can a draft pick count as the best thing a team gets back for this player?"""
+    return player.age > YOUNG_CORE_AGE
 
 
 def new_player_extra(player: PlayerInputs, value: float) -> float:
@@ -75,7 +87,7 @@ class PlayerValue:
     """One player or draft pick in a trade, and what it's worth to the team judging it."""
 
     name: str
-    value: float  # dollars, from player_value() or pick_value()
+    value: float  # dollars, from player_value(), pick_value() or pick_cost()
 
 
 @dataclass
@@ -89,6 +101,7 @@ class TeamVerdict:
     accepts: bool  # net >= needs
     needs: float = ACCEPT_MARGIN  # from net_needed(), plus new_player_extra()
     best_given: str | None = None  # the player it wants extra for, if any
+    players_only: bool = False  # best_given is young, so picks didn't count as replacing him
     just_joined: list[str] = field(default_factory=list)  # players it just got, so it wants extra for them too
 
 
@@ -106,16 +119,20 @@ def judge_side(
         net = 0 - 100M = -$100M  ->  accepts = False
     """
     
-    gets = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
-    gets += [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
+    players_back = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
+    gets = players_back + [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
 
     gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
-    best = max(gives, key=lambda pv: pv.value, default=PlayerValue("", 0.0))  # before the picks: players only
+    # before the picks are added: players only
+    best_player, best = max(
+        zip(outgoing, gives), key=lambda pair: pair[1].value, default=(None, PlayerValue("", 0.0))
+    )
+    replacements = gets if best_player is None or picks_replace(best_player) else players_back
     extras = [(p.name, new_player_extra(p, pv.value)) for p, pv in zip(outgoing, gives)]
-    gives += [PlayerValue(p.name, pick_value(p, team)) for p in picks_out]
+    gives += [PlayerValue(p.name, pick_cost(p, team)) for p in picks_out]
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
-    usual = net_needed(best.value, max((pv.value for pv in gets), default=0.0))
+    usual = net_needed(best.value, max((pv.value for pv in replacements), default=0.0))
     needs = usual + sum(extra for _, extra in extras)
 
     return TeamVerdict (
@@ -126,6 +143,7 @@ def judge_side(
        accepts=net >= needs,
        needs=needs,
        best_given=best.name if usual > ACCEPT_MARGIN else None,
+       players_only=replacements is players_back,
        just_joined=[name for name, extra in extras if extra > 0],
     )
 

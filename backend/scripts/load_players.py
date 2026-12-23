@@ -5,11 +5,12 @@ Add --refresh to download fresh rosters instead of using the saved copy.
 Run load_teams first: every player points at a team.
 """
 
+import csv
 import json
 import re
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from nba_api.stats.endpoints import commonteamroster
 from nba_api.stats.static import teams as nba_teams
@@ -21,6 +22,10 @@ from app.models import Player
 SEASON = "2026-27"
 CACHE_FILE = REPO_ROOT / "data" / "raw" / f"rosters_{SEASON}.json"
 SECONDS_BETWEEN_REQUESTS = 1.0
+
+# Players who signed an extension too big to be traded right away. By hand: the rosters
+# don't say who signed one, or when.
+BANS_CSV = REPO_ROOT / "data" / "trade_bans.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -83,11 +88,61 @@ def parse_joined_on(text: str | None) -> date | None:
     return datetime.strptime(match[1], "%m/%d/%y").date() if match else None
 
 
+def months_later(day: date, months: int) -> date:
+    """The same day some months later (or that month's last day, if it's shorter)."""
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    next_month = date(year + month // 12, month % 12 + 1, 1)
+    return min(date(year, month, 1) + timedelta(days=day.day - 1), next_month - timedelta(days=1))
+
+
+def trade_dates(how_acquired: str | None) -> tuple[date | None, date | None]:
+    """(first day he can be traded, first day his salary can be combined), from the league's rules.
+
+    A signed player waits three months, and at least until December 15.
+    A player claimed on waivers waits 30 days.
+    A player who came in a trade can be traded again at once, but for two months his salary
+    can't be added to a teammate's to match a bigger one. (A trade between December 11 and 16
+    only counts until February 10, so he can be combined before the deadline.)
+
+    Left out: some players who re-signed for a big raise wait until January 15, and a player
+    taken into cap room can be combined at once. The data doesn't say who they are.
+    Source: hoopsrumors.com, "Special Trade Eligibility Dates For 2026/27".
+
+    Examples:
+        'Signed on 07/06/26'          -> (December 15, None)
+        'Signed on 11/25/26'          -> (February 25, None)
+        'Traded from LAC on 12/16/26' -> (None, February 10)
+    """
+    day = parse_joined_on(how_acquired)
+    if day is None:
+        return None, None
+    if how_acquired.startswith("Traded"):
+        if day.month == 12 and 11 <= day.day <= 16:
+            return None, date(day.year + 1, 2, 10)
+        return None, months_later(day, 2)
+    if how_acquired.startswith("Awarded"):
+        return day + timedelta(days=30), None
+    season_start = day.year if day.month >= 7 else day.year - 1
+    return max(months_later(day, 3), date(season_start, 12, 15)), None
+
+
+def read_bans() -> dict[str, date]:
+    """{player: first day he can be traded}, from data/trade_bans.csv."""
+    with BANS_CSV.open(encoding="utf-8", newline="") as f:
+        return {row["player"]: date.fromisoformat(row["until"]) for row in csv.DictReader(f)}
+
+
 def main() -> None:
     rows = fetch_rosters(refresh="--refresh" in sys.argv)
+    bans = read_bans()
+    unknown = set(bans) - {r["PLAYER"] for r in rows}
+    if unknown:
+        raise SystemExit(f"Not on any roster, check the spelling in {BANS_CSV.name}: {', '.join(sorted(unknown))}")
 
     with SessionLocal() as session:
         for r in rows:
+            banned_until, alone_until = trade_dates(r["HOW_ACQUIRED"])
 
             player = Player(
                 nba_player_id=r["PLAYER_ID"],
@@ -96,6 +151,8 @@ def main() -> None:
                 birth_date=parse_birth_date(r["BIRTH_DATE"]),
                 position=(r["POSITION"] or "").strip() or "unknown",
                 joined_on=parse_joined_on(r["HOW_ACQUIRED"]),
+                banned_until=bans.get(r["PLAYER"], banned_until),
+                alone_until=alone_until,
             )
 
             session.merge(player)

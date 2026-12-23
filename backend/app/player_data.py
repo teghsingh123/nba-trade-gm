@@ -110,6 +110,9 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             durability=durability(lines[p.nba_player_id], season_games),
             just_joined=just_joined(p.joined_on, p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             injury=injury,
+            # Dates that have passed don't matter anymore.
+            banned_until=p.banned_until if p.banned_until and p.banned_until > today else None,
+            alone_until=p.alone_until if p.alone_until and p.alone_until > today else None,
         )
     return result
 

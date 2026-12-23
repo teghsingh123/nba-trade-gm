@@ -22,11 +22,11 @@ from datetime import date
 from itertools import combinations, islice
 
 from app.valuation.pick_terms import own_pick, pair, protect, swap
-from app.valuation.picks import PickInputs, pick_value, stepien_problem
+from app.valuation.picks import PickInputs, pick_cost, pick_value, stepien_problem
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra, picks_replace
 
 
 MAX_PICKS = 2  # most picks the finder adds to one trade
@@ -163,7 +163,7 @@ def pick_packages(
             continue
         for p in picks:
             if id(p) not in values:
-                values[id(p)] = (pick_value(p, getter), pick_value(p, giver))
+                values[id(p)] = (pick_value(p, getter), pick_cost(p, giver))
         gains = [values[id(p)][0] for p in picks]
         packages.append(PickPackage(picks, sum(gains), sum(values[id(p)][1] for p in picks), max(gains)))
     return Packages(packages)
@@ -189,7 +189,8 @@ def find_trades(
         for get in get_options:
             their_net = sum(theirs[p.nba_player_id] for p in send) - sum(theirs[p.nba_player_id] for p in get)
             your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
-            best_given = max(theirs[p.nba_player_id] for p in get)
+            best_player = max(get, key=lambda p: theirs[p.nba_player_id])
+            best_given, picks_count = theirs[best_player.nba_player_id], picks_replace(best_player)
             best_received = max(theirs[p.nba_player_id] for p in send)
             extra = sum(new_player_extra(p, theirs[p.nba_player_id]) for p in get)
             needed = net_needed(best_given, best_received) + extra
@@ -200,7 +201,8 @@ def find_trades(
                 # Not enough for them: add my smallest package that gets them to yes.
                 package = my_packages.smallest(
                     ACCEPT_MARGIN + extra - their_net,
-                    lambda p: their_net + p.gain >= net_needed(best_given, max(best_received, p.best)) + extra,
+                    lambda p: their_net + p.gain
+                    >= net_needed(best_given, max(best_received, p.best) if picks_count else best_received) + extra,
                 )
                 if package is None:
                     continue

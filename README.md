@@ -13,7 +13,7 @@ explanation.
 ## What it does
 
 - **Propose a trade** of players and draft picks. Illegal trades are blocked by the
-  salary cap, salary matching and Stepien rules.
+  salary cap, salary matching and Stepien rules, or if a player just signed or was just traded.
 - **Counteroffers:** when the other GM says no, it asks for a small change that would
   make it a yes, if there is one.
 - **Pick conditions:** send a pick outright, protected, as swap rights, or as the better or worse of two.
@@ -125,7 +125,10 @@ Things it gets wrong or leaves out:
   over the last six seasons is marked down. That's judgment about what GMs will pay: older
   injuries barely helped predict missed games. It can't tell an injury from a suspension.
 - **GMs want extra to give up the best player in a trade.** How much is judgment: half the gap
-  between him and the best single thing they get back.
+  between him and the best single thing they get back. For a player 24 or younger, only another player counts,
+  because a pick is just a chance at someone like him.
+- **Giving a pick costs more than getting one is worth.** A GM may not care about a 2033 pick, but he won't
+  give it away for less than its price.
 - **Partly guaranteed contracts are added by hand** in `data/contract_guarantees.csv`, because the salary
   source doesn't list them. Only Kristaps Porziņģis is in there so far.
 - **A protected pick gets one try.** If it lands in the protected range, the other team gets nothing, while
@@ -153,6 +156,10 @@ Things it gets wrong or leaves out:
 - **Salary rules are simplified.** Trades must pass the cap, matching and apron
   rules (`backend/app/valuation/salary_rules.py`), but not minimum-salary
   exceptions, saved trade exceptions, hard caps or roster limits.
+- **Trade dates:** players who just signed can't be traded yet, and players just traded for can't have their
+  salary combined yet. Extensions are added by hand in `data/trade_bans.csv`, from
+  [Hoops Rumors](https://www.hoopsrumors.com/2026/11/special-trade-eligibility-dates-for-2026-27.html).
+  Players who re-signed for a big raise and have to wait until January 15 aren't covered.
 - **Injury after-effects are judgment**, guided by studies of NBA players
   (`backend/app/valuation/injury_severity.py`). Only current injuries count: a player
   already back from a torn Achilles is judged by his stats. Severity is read from the

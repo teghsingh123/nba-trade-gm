@@ -1,4 +1,4 @@
-"""Would the NBA allow this trade? The salary matching rules for 2026-27.
+"""Would the NBA allow this trade? The salary matching and trade date rules for 2026-27.
 
 A trade needs two yeses: both GMs have to like it (trade.py), and the league has
 to allow it (this file). The league's rules stop a team from taking back much
@@ -13,6 +13,9 @@ AFTER the trade:
 
 An "apron" is a payroll line above the salary cap. Each has tougher rules.
 
+Some players also have to wait. One who just signed can't be traded yet, and one who just
+came in a trade can't have his salary combined with a teammate's yet (see combining_problem).
+
 Left out to keep it simple: minimum-salary contracts (which don't always need
 matching), trade exceptions saved from old trades, hard caps, no-trade clauses
 and roster limits. Payrolls count players whose salary is in our data, plus what
@@ -20,6 +23,8 @@ a team still owes players it waived.
 
 Sources: pr.nba.com/2026-27-salary-cap, fanspo.com/nba/trade-machine/rules
 """
+
+from datetime import date
 
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
@@ -84,6 +89,38 @@ def fits_without_combining(outgoing: list[int], incoming: list[int]) -> bool:
     return True
 
 
+def day_name(day: date) -> str:
+    """date(2027, 2, 10) -> 'February 10'"""
+    return f"{day:%B} {day.day}"
+
+
+def combining_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[PlayerInputs]) -> str | None:
+    """Why a player the team just traded for blocks this trade, or None if he doesn't.
+
+    His salary has to work alone. So we match the trade in parts: one for each new player,
+    and one for everybody else together. Every player coming back has to fit in one part.
+
+    Example: Denver just got Hachimura ($14M). It can't add Strawther's $4.8M to his
+    salary to bring back a $19.5M player.
+    """
+    new = [p for p in sends if p.alone_until]
+    outgoing, incoming = sum(salary(p) for p in sends), sum(salary(p) for p in gets)
+    payroll_after = team.payroll - outgoing + incoming
+    if not new or len(sends) == 1 or payroll_after <= SALARY_CAP + CAP_ROOM_EXTRA:
+        return None  # with cap room, nothing has to match
+
+    over_apron = payroll_after > FIRST_APRON
+    parts = [salary(p) for p in new] + [sum(salary(p) for p in sends if not p.alone_until)]
+    space = [part if over_apron else matching_limit(part) for part in parts]
+    if fits_without_combining(space, [salary(p) for p in gets]):
+        return None
+    names = " and ".join(p.name for p in new)
+    return (
+        f"{team.abbreviation} just traded for {names}, so it can't add his salary to a teammate's "
+        f"to match a bigger one before {day_name(max(p.alone_until for p in new))}."
+    )
+
+
 def salary_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[PlayerInputs]) -> str | None:
     """Why the league would block this trade for one team, or None if it's allowed."""
     outgoing = sum(salary(p) for p in sends)
@@ -102,12 +139,17 @@ def salary_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[Play
     ):
         return f"{team.abbreviation} is over the second apron, so it can't combine players' salaries to match a bigger one."
 
-    return None
+    return combining_problem(team, sends, gets)
 
 
 def trade_problems(
     team_a: TeamProfile, a_sends: list[PlayerInputs], team_b: TeamProfile, b_sends: list[PlayerInputs]
 ) -> list[str]:
     """Every reason the league would block the trade. Empty = allowed."""
-    problems = [salary_problem(team_a, a_sends, b_sends), salary_problem(team_b, b_sends, a_sends)]
+    problems: list[str | None] = [
+        f"{p.name} just signed a contract, so he can't be traded before {day_name(p.banned_until)}."
+        for p in (*a_sends, *b_sends)
+        if p.banned_until
+    ]
+    problems += [salary_problem(team_a, a_sends, b_sends), salary_problem(team_b, b_sends, a_sends)]
     return [p for p in problems if p is not None]

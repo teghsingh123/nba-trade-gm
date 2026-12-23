@@ -1,6 +1,7 @@
 """One player, as the value model sees him (plain data, no database)."""
 
 from dataclasses import dataclass, field
+from datetime import date
 
 from app.models import ContractOption
 from app.valuation.injury_severity import CurrentInjury
@@ -25,3 +26,5 @@ class PlayerInputs:
     guaranteed: dict[int, int] = field(default_factory=dict)  # {season: what he's owed if waived before it}, when it isn't all
     options: dict[int, ContractOption] = field(default_factory=dict)  # {season: who decides if it happens}
     injury: CurrentInjury | None = None  # already counted in skills and availability
+    banned_until: date | None = None  # just signed, so he can't be traded yet (None = he can)
+    alone_until: date | None = None  # just traded for, so his salary can't be combined yet (None = it can)

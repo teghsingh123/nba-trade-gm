@@ -12,6 +12,8 @@ The players and teams below are real ones from the loaded data:
 
 import uuid
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, text
@@ -21,7 +23,9 @@ from app.db import SessionLocal
 from app.main import app
 from app.models import Save, Team, Trade, TradeAsset
 
-CURRY = 201939  # GSW
+CURRY = 201939  # GSW; he signed an extension, so he can't be traded this season
+PORZINGIS = 204001  # GSW
+SARR = 1642259  # Alex Sarr, WAS
 LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
 WILLIAMS = 1630172  # Patrick Williams, CHI; the model sees his long contract as a bad one
@@ -179,14 +183,14 @@ def terms_of(idea: dict) -> list[dict]:
 
 
 def test_finder_can_leave_conditions_out(client):
-    assert not any(terms_of(i) for i in find(client, "GSW", CURRY, use_conditions=False)["ideas"])
+    assert not any(terms_of(i) for i in find(client, "GSW", PORZINGIS, use_conditions=False)["ideas"])
 
 
 def test_finder_ideas_are_accepted_by_the_real_trade_endpoint(client):
     """The promise of the whole screen: propose an idea and their GM says yes."""
     ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3)["ideas"]
     assert ideas
-    with_terms = [i for i in find(client, "GSW", CURRY)["ideas"] + ideas if terms_of(i)]
+    with_terms = [i for i in find(client, "GSW", PORZINGIS)["ideas"] + ideas if terms_of(i)]
     for idea in ideas[:3] + with_terms[:3]:
         body = trade("GSW", ids_of(idea["you_send"]), idea["other_team"], ids_of(idea["you_get"]))
         body["team_a_picks"] = [p["pick_id"] for p in idea["you_send_picks"]]
@@ -196,16 +200,16 @@ def test_finder_ideas_are_accepted_by_the_real_trade_endpoint(client):
 
 
 def test_finder_never_offers_players_you_keep(client):
-    ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3, keep=[CURRY])["ideas"]
-    assert all(CURRY not in ids_of(i["you_send"]) for i in ideas)
+    ideas = find(client, "GSW", ANTHONY_DAVIS, max_players=3, keep=[PORZINGIS])["ideas"]
+    assert all(PORZINGIS not in ids_of(i["you_send"]) for i in ideas)
 
 
 def test_finder_shops_your_own_player_to_other_teams(client):
-    ideas = find(client, "GSW", CURRY)["ideas"]
+    ideas = find(client, "GSW", PORZINGIS)["ideas"]
     assert ideas
     teams = [i["other_team"] for i in ideas]
     assert "GSW" not in teams and len(teams) == len(set(teams))
-    assert all(ids_of(i["you_send"]) == [CURRY] for i in ideas)
+    assert all(ids_of(i["you_send"]) == [PORZINGIS] for i in ideas)
 
 
 @pytest.mark.parametrize(
@@ -280,19 +284,27 @@ def test_picks_that_cannot_be_traded_are_400(client):
 
 
 def test_trade_response_shape(client):
-    response = client.post("/trades", json=trade("GSW", [CURRY], "WAS", [ANTHONY_DAVIS]))
+    response = client.post("/trades", json=trade("GSW", [PORZINGIS], "WAS", [SARR]))
     assert response.status_code == 200
     body = response.json()
     assert body["team_a"]["team"] == "GSW"
     assert body["team_b"]["team"] == "WAS"
-    assert [p["name"] for p in body["team_a"]["gives"]] == ["Stephen Curry"]
-    assert [p["name"] for p in body["team_a"]["gets"]] == ["Anthony Davis"]
+    assert [p["name"] for p in body["team_a"]["gives"]] == ["Kristaps Porziņģis"]
+    assert [p["name"] for p in body["team_a"]["gets"]] == ["Alex Sarr"]
     # what one team gives is exactly what the other gets
-    assert [p["name"] for p in body["team_b"]["gets"]] == ["Stephen Curry"]
+    assert [p["name"] for p in body["team_b"]["gets"]] == ["Kristaps Porziņģis"]
+
+
+def test_a_player_who_just_signed_cannot_be_traded(client):
+    if date.today() >= date(2027, 2, 12):
+        pytest.skip("Curry's wait is over")
+    response = client.post("/trades", json=trade("GSW", [CURRY], "WAS", [ANTHONY_DAVIS]))
+    assert response.status_code == 400
+    assert "Stephen Curry just signed" in response.json()["detail"]
 
 
 def test_trade_dollars_are_whole_numbers(client):
-    body = client.post("/trades", json=trade("GSW", [CURRY], "WAS", [ANTHONY_DAVIS])).json()
+    body = client.post("/trades", json=trade("GSW", [PORZINGIS], "WAS", [SARR])).json()
     for verdict in (body["team_a"], body["team_b"]):
         assert isinstance(verdict["net"], int)
         for p in verdict["gets"] + verdict["gives"]:
@@ -300,7 +312,7 @@ def test_trade_dollars_are_whole_numbers(client):
 
 
 def test_net_is_gets_minus_gives(client):
-    body = client.post("/trades", json=trade("GSW", [CURRY], "WAS", [ANTHONY_DAVIS])).json()
+    body = client.post("/trades", json=trade("GSW", [PORZINGIS], "WAS", [SARR])).json()
     for verdict in (body["team_a"], body["team_b"]):
         gets = sum(p["value"] for p in verdict["gets"])
         gives = sum(p["value"] for p in verdict["gives"])

@@ -12,6 +12,7 @@ from app.valuation.picks import (
     WAITING_FADE,
     PickInputs,
     expected_value,
+    pick_cost,
     pick_value,
     predicted_positions,
     ranked_chances,
@@ -317,3 +318,10 @@ def test_a_pick_far_away_is_worth_less_to_every_team():
     for direction in TeamDirection:
         team = TeamProfile("ANY", direction)
         assert 0 < pick_value(pick(2033), team) < pick_value(pick(2028), team)
+
+
+@pytest.mark.parametrize("direction", list(TeamDirection))
+def test_no_team_gives_a_pick_away_for_less_than_its_price(direction):
+    team = TeamProfile("X", direction)
+    far = PickInputs(1, 2033, 1, "GSW", 1, tradable=True, guaranteed_to="GSW", market_value=30_000_000)
+    assert pick_cost(far, team) >= far.market_value > pick_value(far, team)

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from app.valuation.picks import NEXT_DRAFT, PickInputs, pick_value, team_share
+from app.valuation.picks import NEXT_DRAFT, PickInputs, pick_cost, pick_value, team_share
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 from app.valuation.team_lens import (
@@ -135,9 +135,10 @@ def condition_label(pick: PickInputs) -> str:
     return "The protection"
 
 
-def explain_pick(pick: PickInputs, team: TeamProfile) -> Reason:
-    """Split pick_value() into its pieces."""
+def explain_pick(pick: PickInputs, team: TeamProfile, giving: bool = False) -> Reason:
+    """Split pick_value() into its pieces (or pick_cost(), if the team is giving it up)."""
     value = pick_value(pick, team)
+    total = pick_cost(pick, team) if giving else value
     to_team = pick.market_value * team_share(pick, team)
     lines = [
         Line("Average price of where it could land", pick.full_value if pick.has_condition else pick.market_value),
@@ -147,6 +148,7 @@ def explain_pick(pick: PickInputs, team: TeamProfile) -> Reason:
         ),
         Line("How much this team cares about those seasons", to_team - pick.market_value),
         Line(f"The wait until {pick.draft_year}", value - to_team),
+        Line("They won't give it up for less than other teams would pay", total - value),
     ]
     facts = [f"It lands where {pick.origin}'s record puts it."] if pick.pool_rank is None else []
     if pick.protected_top is not None:
@@ -161,7 +163,7 @@ def explain_pick(pick: PickInputs, team: TeamProfile) -> Reason:
         facts = [f"Whichever of the two picks lands {which} is sent, and the sender keeps the other."]
     if pick.draft_year > NEXT_DRAFT:
         facts.append("The further away a draft is, the more its pick is priced like an average one.")
-    return Reason(pick.name, value, keep_lines(lines), facts)
+    return Reason(pick.name, total, keep_lines(lines), facts)
 
 
 def explain_team(team: TeamProfile) -> list[str]:
@@ -182,11 +184,14 @@ def explain_needs(verdict: TeamVerdict, outgoing: Sequence[PlayerInputs]) -> lis
     """Split the gain a team needs before it says yes (verdict.needs) into its pieces."""
     # verdict.gives lists the players first, in the same order, then the picks
     new = sum(new_player_extra(p, pv.value) for p, pv in zip(outgoing, verdict.gives))
+    better = "any one thing they'd get"
+    if verdict.players_only:
+        better = "any player they'd get (picks don't replace a good young player)"
     return keep_lines(
         [
             Line("Every team wants to gain at least this much", ACCEPT_MARGIN),
             Line(
-                f"Extra for {verdict.best_given}, worth more than any one thing they'd get",
+                f"Extra for {verdict.best_given}, worth more than {better}",
                 verdict.needs - new - ACCEPT_MARGIN,
             ),
             Line(f"Extra for {' and '.join(verdict.just_joined)}, who they only just committed to", new),

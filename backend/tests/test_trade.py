@@ -13,10 +13,11 @@ from app.models import TeamDirection
 from app.valuation.aging import project_skill
 from app.valuation.availability import availability_by_season, expected_games_share
 from app.valuation.contract_signal import skill_with_contract
+from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
-from app.valuation.trade import ACCEPT_MARGIN, judge_trade, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, judge_side, judge_trade, net_needed, new_player_extra
 
 M = 1_000_000
 TODAY = date(2026, 12, 19)  # fixed, so the tests don't change as real time passes
@@ -226,3 +227,15 @@ def test_the_extra_goes_by_the_new_deal_not_this_seasons_salary():
 def test_nobody_wants_extra_for_a_player_they_would_like_to_lose(value, extra):
     new = replace(make_player("New", 0.1, 27, [20 * M] * 3), just_joined=True)
     assert new_player_extra(new, value) == extra
+
+
+def test_a_pick_replaces_a_veteran_but_not_a_young_player():
+    """Chicago gave up Matas Buzelis for one first-round pick."""
+    pick = PickInputs(1, 2027, 1, "GSW", 1, tradable=True, guaranteed_to="GSW", market_value=60 * M)
+    young = make_player("Young", 0.11, 22, [6 * M] * 2)
+    veteran = replace(young, name="Veteran", age=27)
+    buying = team(TeamDirection.BUYING)
+    for_young = judge_side(buying, [], [young], TODAY, picks_in=[pick])
+    for_veteran = judge_side(buying, [], [veteran], TODAY, picks_in=[pick])
+    assert (for_young.best_given, for_young.players_only) == ("Young", True)
+    assert for_young.needs > for_veteran.needs == ACCEPT_MARGIN
