@@ -117,6 +117,9 @@ Things it gets wrong or leaves out:
 - **Positions are only guard, forward and center.** A player is worth less to a team
   that's already deep at his position, but the model can't tell a point guard from a
   shooting guard. Two guards arriving in one trade are each judged as if they came alone.
+- **GMs pay less for players who are always hurt.** A regular who played under 70% of games
+  over the last six seasons is marked down. That's judgment about what GMs will pay: older
+  injuries barely helped predict missed games. It can't tell an injury from a suspension.
 - **Draft spots are a simplified guess.** They use this season's records, roster
   strength and the new 2027 lottery odds, but rank all 30 teams together instead of
   working out each conference's play-in. Rules after 2029 aren't decided, so the

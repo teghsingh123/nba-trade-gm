@@ -1,12 +1,13 @@
-"""Load the last three seasons' player stats into player_season_stats.
+"""Load the last seven seasons' player stats into player_season_stats.
 
 Run from the backend folder:  uv run python -m scripts.load_stats
 Add --refresh to download fresh stats instead of using the saved copies.
 Run load_players first: every stats row points at a player.
 
-Why three seasons: in December a season is only ~25 games old, so this season
+The ratings use three seasons: in December a season is only ~25 games old, so this season
 alone is noisy. And a star who missed all of last season (Tyrese Haliburton)
-would look like an unknown player without the one before it.
+would look like an unknown player without the one before it. The four before those are only used to see how
+many games a player usually misses (see durability in availability.py).
 """
 
 import json
@@ -25,7 +26,7 @@ from app.config import REPO_ROOT
 from app.db import SessionLocal
 from app.models import Player, PlayerSeasonStats
 
-SEASONS = ["2024-25", "2025-26", "2026-27"]  # nba_api's season names
+SEASONS = ["2020-21", "2021-22", "2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]  # nba_api's season names
 RAW_DIR = REPO_ROOT / "data" / "raw"
 SECONDS_BETWEEN_REQUESTS = 1.0
 

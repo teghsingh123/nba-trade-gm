@@ -233,7 +233,7 @@ def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     A bad contract has no buyer, so it stays negative.
     """
     # Salary isn't discounted: the team owes it however he plays.
-    can_count_on = [a * certainty(player.age, i) for i, a in enumerate(player.availability)]
+    can_count_on = [a * player.durability * certainty(player.age, i) for i, a in enumerate(player.availability)]
 
     def value_for(t: TeamProfile) -> float:
         return value_to_team(

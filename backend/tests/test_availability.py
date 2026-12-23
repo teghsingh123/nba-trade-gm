@@ -4,7 +4,7 @@ These use made-up players, not the database, so they don't change when the
 data is refreshed. Run from the backend folder:  uv run pytest
 """
 
-from app.valuation.availability import AVERAGE_GAMES_SHARE, expected_games_share, fraction_available
+from app.valuation.availability import AVERAGE_GAMES_SHARE, durability, expected_games_share, fraction_available
 from app.valuation.skill import SeasonLine
 from datetime import date
 import pytest
@@ -70,3 +70,35 @@ def test_older_players_miss_more_each_year():
     assert young[0] == young[2]
     assert old[0] < young[0]
     assert old[2] < old[1] < old[0]
+
+
+# --- durability: GMs pay less for a long history of missed games --------------
+
+HISTORY = {season: 82 for season in range(2020, 2026)} | {2026: 29}
+
+
+def career(games: dict[int, int], mpg: float = 32) -> float:
+    return durability([SeasonLine(season, g, mpg, pie=0.12) for season, g in games.items()], HISTORY)
+
+
+def test_player_who_rarely_misses_games_has_no_discount():
+    assert career({s: 75 for s in range(2021, 2026)}) == 1.0
+
+
+def test_often_hurt_player_is_discounted():
+    # About Zion: healthy in 2020-21, then a whole season missed and two short ones
+    zion = {2020: 61, 2022: 29, 2023: 70, 2024: 30, 2025: 62, 2026: 26}
+    assert career(zion) == pytest.approx(217 / 439 / 0.70)
+
+
+def test_bench_seasons_say_nothing_about_injuries():
+    assert career({s: 30 for s in range(2021, 2026)}, mpg=12) == 1.0
+
+
+def test_years_out_of_the_league_are_not_injuries():
+    # 24 games, then no team for two years: he wasn't hurt, so those years don't count.
+    assert career({2021: 24, 2024: 70, 2025: 72, 2026: 28}) > career({2021: 60, 2024: 70, 2025: 72, 2026: 28})
+
+
+def test_too_little_history_is_not_judged():
+    assert career({2025: 20, 2026: 5}) == 1.0

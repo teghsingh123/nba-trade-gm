@@ -13,6 +13,7 @@ from app.valuation.skill import (
     AVERAGE_SHOT_DEFENSE,
     PRIOR_PIE,
     SeasonLine,
+    STARTER_MINUTES,
     minutes_share,
     on_off_bonus,
     season_skill,
@@ -105,3 +106,10 @@ def test_defense_never_makes_a_role_player_a_superstar():
     lockdown = line(deflections=5.0, shot_defense=2.0, on_off_defense=10.0)
     superstar = SeasonLine(2026, 60, 34, pie=0.18, usage=0.32, true_shooting=0.63)
     assert season_skill(lockdown) < season_skill(superstar)
+
+
+def test_a_missed_season_does_not_make_a_proven_player_unknown():
+    # Same quality both seasons. Playing less last year shouldn't pull him far toward the prior.
+    proven = [SeasonLine(2024, 75, 34, 0.18), SeasonLine(2025, 10, 34, 0.18)]
+    assert skill_rating(proven) > 0.165
+    assert minutes_share(proven) * STARTER_MINUTES > 31

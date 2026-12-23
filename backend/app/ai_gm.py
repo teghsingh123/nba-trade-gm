@@ -136,6 +136,8 @@ def _ask_claude(
         is minor (no lasting effect), moderate or major (misses extra games after he
         returns) or severe (also plays worse for good).
 
+        "often_injured" is true for a player who has missed a lot of games over the years.
+
         "your_depth_at_his_position" is "crowded" if your team already has good players
         there, "thin" if it's short of them, or "normal".
 
@@ -254,6 +256,7 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "your_depth_at_his_position": position_need(player, gm_team),
         "contract_years_left": len(player.salaries),
         "restricted_free_agent_after": player.restricted,  # his team can match any offer
+        "often_injured": player.durability < 0.9,
         "injury": {
             "type": player.injury.injury_type,
             "severity": player.injury.severity.value,
