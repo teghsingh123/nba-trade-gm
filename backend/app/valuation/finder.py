@@ -26,7 +26,7 @@ from app.valuation.picks import PickInputs, pick_cost, pick_value, stepien_probl
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra, picks_replace
+from app.valuation.trade import ACCEPT_MARGIN, can_replace, needed_back, net_needed, new_player_extra
 
 
 MAX_PICKS = 2  # most picks the finder adds to one trade
@@ -190,8 +190,8 @@ def find_trades(
             their_net = sum(theirs[p.nba_player_id] for p in send) - sum(theirs[p.nba_player_id] for p in get)
             your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
             best_player = max(get, key=lambda p: theirs[p.nba_player_id])
-            best_given, picks_count = theirs[best_player.nba_player_id], picks_replace(best_player)
-            best_received = max(theirs[p.nba_player_id] for p in send)
+            best_given, needs_back = theirs[best_player.nba_player_id], needed_back(best_player)
+            best_received = max((theirs[p.nba_player_id] for p in send if can_replace(p, needs_back)), default=0.0)
             extra = sum(new_player_extra(p, theirs[p.nba_player_id]) for p in get)
             needed = net_needed(best_given, best_received) + extra
             i_add: tuple[PickInputs, ...] = ()
@@ -202,7 +202,7 @@ def find_trades(
                 package = my_packages.smallest(
                     ACCEPT_MARGIN + extra - their_net,
                     lambda p: their_net + p.gain
-                    >= net_needed(best_given, max(best_received, p.best) if picks_count else best_received) + extra,
+                    >= net_needed(best_given, max(best_received, p.best) if needs_back is None else best_received) + extra,
                 )
                 if package is None:
                     continue

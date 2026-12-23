@@ -117,7 +117,8 @@ Things it gets wrong or leaves out:
 - **Contracts fill in what stats miss.** A player with years left on his deal is
   rated partly by his salary, which helps defenders but also flatters some
   overpaid players. Cheap veterans who play under 30 minutes are marked down,
-  because teams don't pay star prices for them.
+  because teams don't pay star prices for them. So are free agents who signed since the summer
+  (everyone could have had them at that price) and, by half as much, second-round picks from their third season on.
 - **Positions are only guard, forward and center.** A player is worth less to a team
   that's already deep at his position, but the model can't tell a point guard from a
   shooting guard. Two guards arriving in one trade are each judged as if they came alone.
@@ -126,7 +127,14 @@ Things it gets wrong or leaves out:
   injuries barely helped predict missed games. It can't tell an injury from a suspension.
 - **GMs want extra to give up the best player in a trade.** How much is judgment: half the gap
   between him and the best single thing they get back. For a player 24 or younger, only another player counts,
-  because a pick is just a chance at someone like him.
+  because a pick is just a chance at someone like him. For a star under 30, only another star counts.
+- **Bad contracts have a going rate.** A team never pays much more to lose one than other teams would ask to take it.
+- **Loyalty is one simple rule.** A team never counts a player it has had for 8 years or more as less than $0, so it
+  won't pay to lose him, as long as he plays 20 minutes a night. Chemistry isn't counted: two-man synergy mostly didn't last from one season to the next.
+- **Old seasons are aged to today.** A season at 35 says less about a player who is now 37. This predicted the next
+  season better in all six years it was checked on, but by a small amount.
+- **Later picks assume the same rosters, just older.** Nobody knows who will leave or arrive, so an old team's far-off
+  picks are worth more, and that's a guess.
 - **Giving a pick costs more than getting one is worth.** A GM may not care about a 2033 pick, but he won't
   give it away for less than its price.
 - **Partly guaranteed contracts are added by hand** in `data/contract_guarantees.csv`, because the salary

@@ -7,12 +7,16 @@
 //  Don't offer: [x] Lauri Markkanen  [ ] Keyonte George ...
 //  [Find trades]
 //
+//  Good for both teams
 //  Team  You send            You get              Your value  Their value
 //  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
+//
+//  > 8 more they'd accept, but you'd overpay      (click to open)
 
 import { Fragment, useState } from "react"
-import { findTrades, termsOf, type FinderResult, type Team } from "./api"
-import { formatAssets, formatSalary, formatValue } from "./format"
+import CopyButton from "./CopyButton"
+import { findTrades, termsOf, type FinderResult, type Team, type TradeIdea } from "./api"
+import { formatAssets, formatSalary, formatValue, splitByGain, tradesText, tradeText } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 import { useSave } from "./save"
 import TradeWhy from "./TradeWhy"
@@ -231,6 +235,9 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
         )
     }
 
+    const { good, overpay } = splitByGain(result.ideas)
+    const table = (ideas: TradeIdea[]) => <IdeaTable ideas={ideas} myAbbr={myAbbr} saveId={saveId} onTrade={onTrade} />
+
     return (
         <>
             <p>
@@ -239,73 +246,98 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
                     : `${result.total} ${result.total === 1 ? "team" : "teams"} would deal. This is the fairest offer from each.`}{" "}
                 {result.total > result.ideas.length && `Showing the ${result.ideas.length} fairest.`}
             </p>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Team</th>
-                        <th>You send</th>
-                        <th>You get</th>
-                        <th>Value to you</th>
-                        <th>Value to them</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {result.ideas.map((idea) => {
-                        const mySends = idea.you_send.map((p) => p.nba_player_id)
-                        const theirSends = idea.you_get.map((p) => p.nba_player_id)
-                        const myPicks = idea.you_send_picks.map((p) => p.pick_id)
-                        const theirPicks = idea.you_get_picks.map((p) => p.pick_id)
-                        const terms = termsOf([...idea.you_send_picks, ...idea.you_get_picks])
-                        return (
-                            // the ids together are unique to each trade, so they make a good key
-                            <Fragment key={[...mySends, "for", ...theirSends].join("-")}>
-                                <tr>
-                                    <td>{idea.other_team}</td>
-                                    <td>{formatAssets(idea.you_send, idea.you_send_picks)}</td>
-                                    <td>{formatAssets(idea.you_get, idea.you_get_picks)}</td>
-                                    <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
-                                    <td>{formatValue(idea.their_net)}</td>
-                                    <td>
-                                        <button
-                                            onClick={() =>
-                                                onTrade({
-                                                    otherAbbr: idea.other_team,
-                                                    mySends,
-                                                    theirSends,
-                                                    myPicks,
-                                                    theirPicks,
-                                                    terms,
-                                                })
-                                            }
-                                        >
-                                            Open trade
-                                        </button>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td colSpan={6}>
-                                        <TradeWhy
-                                            trade={{
-                                                team_a: myAbbr,
-                                                team_a_sends: mySends,
-                                                team_b: idea.other_team,
-                                                team_b_sends: theirSends,
-                                                team_a_picks: myPicks,
-                                                team_b_picks: theirPicks,
-                                                pick_terms: terms,
-                                                save_id: saveId,
-                                                complete: false,
-                                            }}
-                                        />
-                                    </td>
-                                </tr>
-                            </Fragment>
-                        )
-                    })}
-                </tbody>
-            </table>
+            <p>
+                {/* in the order they're shown, so the numbers match the page */}
+                <CopyButton text={tradesText([...good, ...overpay], myAbbr)} label="Copy all trades" />
+            </p>
+            {good.length > 0 ? (
+                <>
+                    <h3>Good for both teams</h3>
+                    {table(good)}
+                </>
+            ) : (
+                <p>None of these are good for you: a GM wants to gain at least $5M.</p>
+            )}
+            {overpay.length > 0 && (
+                <details>
+                    <summary>{overpay.length} they'd accept, but you'd gain too little or lose value</summary>
+                    {table(overpay)}
+                </details>
+            )}
         </>
     )
 }
 
+type IdeaTableProps = Omit<IdeasProps, "result" | "goal"> & { ideas: TradeIdea[] }
+
+function IdeaTable({ ideas, myAbbr, saveId, onTrade }: IdeaTableProps) {
+    return (
+        <table>
+            <thead>
+                <tr>
+                    <th>Team</th>
+                    <th>You send</th>
+                    <th>You get</th>
+                    <th>Value to you</th>
+                    <th>Value to them</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {ideas.map((idea) => {
+                    const mySends = idea.you_send.map((p) => p.nba_player_id)
+                    const theirSends = idea.you_get.map((p) => p.nba_player_id)
+                    const myPicks = idea.you_send_picks.map((p) => p.pick_id)
+                    const theirPicks = idea.you_get_picks.map((p) => p.pick_id)
+                    const terms = termsOf([...idea.you_send_picks, ...idea.you_get_picks])
+                    return (
+                        // the ids together are unique to each trade, so they make a good key
+                        <Fragment key={[...mySends, "for", ...theirSends].join("-")}>
+                            <tr>
+                                <td>{idea.other_team}</td>
+                                <td>{formatAssets(idea.you_send, idea.you_send_picks)}</td>
+                                <td>{formatAssets(idea.you_get, idea.you_get_picks)}</td>
+                                <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
+                                <td>{formatValue(idea.their_net)}</td>
+                                <td>
+                                    <button
+                                        onClick={() =>
+                                            onTrade({
+                                                otherAbbr: idea.other_team,
+                                                mySends,
+                                                theirSends,
+                                                myPicks,
+                                                theirPicks,
+                                                terms,
+                                            })
+                                        }
+                                    >
+                                        Open trade
+                                    </button>{" "}
+                                    <CopyButton text={tradeText(idea, myAbbr)} label="Copy" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td colSpan={6}>
+                                    <TradeWhy
+                                        trade={{
+                                            team_a: myAbbr,
+                                            team_a_sends: mySends,
+                                            team_b: idea.other_team,
+                                            team_b_sends: theirSends,
+                                            team_a_picks: myPicks,
+                                            team_b_picks: theirPicks,
+                                            pick_terms: terms,
+                                            save_id: saveId,
+                                            complete: false,
+                                        }}
+                                    />
+                                </td>
+                            </tr>
+                        </Fragment>
+                    )
+                })}
+            </tbody>
+        </table>
+    )
+}

@@ -69,6 +69,11 @@ def explain_player(player: PlayerInputs, team: TeamProfile, today: date) -> Reas
     price = player_price(player, team, today)
     last_season = season_name(max(expected_deal(player).salaries, default=CURRENT_SEASON))
     share = resale_share(player.age)
+    resale = f"Raised to {share:.0%} of what other teams would pay (${price.market / M:.1f}M), since they could trade him"
+    if price.loyal and price.value == 0:
+        resale = "Raised to $0, because he's been with this team for years and they wouldn't pay to lose him"
+    elif price.market <= 0:
+        resale = f"Raised because another team would take him for about ${-price.resale / M:.1f}M worth of picks or players"
     lines = [
         Line("His play this season", sum(s.play for s in price.seasons if s.season == CURRENT_SEASON)),
         Line(
@@ -78,10 +83,7 @@ def explain_player(player: PlayerInputs, team: TeamProfile, today: date) -> Reas
         Line("The chance to keep him after his contract", sum(s.after for s in price.seasons)),
         Line("His salary", sum(s.salary for s in price.seasons)),
         Line("They need his position" if price.fit > 0 else "They're crowded at his position", price.fit),
-        Line(
-            f"Raised to {share:.0%} of what other teams would pay (${price.market / M:.1f}M), since they could trade him",
-            price.value - price.own,
-        ),
+        Line(resale, price.value - price.own),
     ]
     return Reason(player.name, price.value, keep_lines(lines), player_facts(player))
 
@@ -185,8 +187,10 @@ def explain_needs(verdict: TeamVerdict, outgoing: Sequence[PlayerInputs]) -> lis
     # verdict.gives lists the players first, in the same order, then the picks
     new = sum(new_player_extra(p, pv.value) for p, pv in zip(outgoing, verdict.gives))
     better = "any one thing they'd get"
-    if verdict.players_only:
+    if verdict.needed_back == "player":
         better = "any player they'd get (picks don't replace a good young player)"
+    elif verdict.needed_back == "star":
+        better = "any star they'd get (only a star replaces a star in his prime)"
     return keep_lines(
         [
             Line("Every team wants to gain at least this much", ACCEPT_MARGIN),

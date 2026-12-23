@@ -68,6 +68,11 @@ Talk about value in plain words ("too much money for too many \
 years"), not raw dollar figures. Plain text only, no lists or markdown.\
 """
 
+NEEDED_BACK = {  # what a GM wants for his best young player or star (see trade.py)
+    "player": "He's a good young player and draft picks don't replace him, so you want a player as good back, or a lot extra",
+    "star": "He's a star in his prime and only another star replaces him, so you want a star back, or a lot extra",
+}
+
 DIRECTION_MEANING = {  # what each direction means, in words Claude can use
     "tanking": "losing on purpose for a high draft pick; only the future matters",
     "rebuilding": "building around young players; the future matters most",
@@ -209,10 +214,10 @@ def _trade_brief(
     }
     if verdict.best_given:
         brief["why_the_minimum_is_higher"] = (
-            f"{verdict.best_given} is a good young player and picks don't replace him, so you want a player as good back or a lot extra"
-            if verdict.players_only
-            else f"{verdict.best_given} is worth more to you than any one thing you'd get back, so you want extra for him"
+            f"{verdict.best_given} is worth more to you than any one thing you'd get back, so you want extra for him"
         )
+        if verdict.needed_back:
+            brief["what_could_replace_him"] = NEEDED_BACK[verdict.needed_back]
     if verdict.just_joined:
         brief["you_just_got"] = f"You signed, extended, traded for or drafted {format_names(verdict.just_joined)} only months ago, so you want extra to move on"
     if counter:

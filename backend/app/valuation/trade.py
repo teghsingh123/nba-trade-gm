@@ -22,7 +22,7 @@ from datetime import date
 from app.valuation.contract_signal import salary_after_this_season
 from app.valuation.picks import PickInputs, pick_cost, pick_value
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, player_value
+from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
 
 ACCEPT_MARGIN = 5_000_000  # a team needs to gain at least $5M of value to say yes
 
@@ -37,12 +37,18 @@ BEST_PLAYER_PREMIUM = 0.5
 # for one first-round pick. The age is judgment.
 YOUNG_CORE_AGE = 24
 
+# In the same way, only another star can stand in for a star in his prime. Without this,
+# Indiana gave up Tyrese Haliburton for Jabari Smith Jr.: a role player on a long, fair
+# deal can have the same trade value as a star on a max deal, but he isn't a star.
+# An older star can go for a package, because his team knows the end is near.
+PRIME_ENDS = 30
+
 
 def net_needed(best_given: float, best_received: float) -> float:
     """How much a team has to gain before it says yes.
 
     best_given is the most valuable PLAYER it gives up; best_received is the most valuable
-    single player or pick it gets back (only players, if picks_replace() says so). The bigger the step down, the more it needs.
+    single player or pick it gets back (only the kind needed_back() asks for). The bigger the step down, the more it needs.
 
     Examples:
         gives a $60M player, gets a $70M one           -> $5M, the usual
@@ -53,9 +59,23 @@ def net_needed(best_given: float, best_received: float) -> float:
     return ACCEPT_MARGIN + BEST_PLAYER_PREMIUM * max(step_down, 0.0)
 
 
-def picks_replace(player: PlayerInputs) -> bool:
-    """Can a draft pick count as the best thing a team gets back for this player?"""
-    return player.age > YOUNG_CORE_AGE
+def is_star(player: PlayerInputs) -> bool:
+    """Is he a star, now or by the end of his next few seasons?"""
+    return max(player.skills) >= STAR_PIE
+
+
+def needed_back(player: PlayerInputs) -> str | None:
+    """What has to come back for this player: "star", "player" (not a pick) or None (anything)."""
+    if is_star(player) and player.age < PRIME_ENDS:
+        return "star"
+    return "player" if player.age <= YOUNG_CORE_AGE else None
+
+
+def can_replace(asset: PlayerInputs | PickInputs, needed: str | None) -> bool:
+    """Can this count as the best thing a team gets back? needed is from needed_back()."""
+    if needed is None:
+        return True
+    return isinstance(asset, PlayerInputs) and (needed == "player" or is_star(asset))
 
 
 def new_player_extra(player: PlayerInputs, value: float) -> float:
@@ -101,7 +121,7 @@ class TeamVerdict:
     accepts: bool  # net >= needs
     needs: float = ACCEPT_MARGIN  # from net_needed(), plus new_player_extra()
     best_given: str | None = None  # the player it wants extra for, if any
-    players_only: bool = False  # best_given is young, so picks didn't count as replacing him
+    needed_back: str | None = None  # what had to come back for best_given: "star", "player" or None (anything)
     just_joined: list[str] = field(default_factory=list)  # players it just got, so it wants extra for them too
 
 
@@ -119,15 +139,16 @@ def judge_side(
         net = 0 - 100M = -$100M  ->  accepts = False
     """
     
-    players_back = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
-    gets = players_back + [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
+    gets = [PlayerValue(p.name, player_value(p, team, today)) for p in incoming]
+    gets += [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
 
     gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
     # before the picks are added: players only
     best_player, best = max(
         zip(outgoing, gives), key=lambda pair: pair[1].value, default=(None, PlayerValue("", 0.0))
     )
-    replacements = gets if best_player is None or picks_replace(best_player) else players_back
+    needed = needed_back(best_player) if best_player else None
+    replacements = [pv for asset, pv in zip((*incoming, *picks_in), gets) if can_replace(asset, needed)]
     extras = [(p.name, new_player_extra(p, pv.value)) for p, pv in zip(outgoing, gives)]
     gives += [PlayerValue(p.name, pick_cost(p, team)) for p in picks_out]
 
@@ -143,7 +164,7 @@ def judge_side(
        accepts=net >= needs,
        needs=needs,
        best_given=best.name if usual > ACCEPT_MARGIN else None,
-       players_only=replacements is players_back,
+       needed_back=needed,
        just_joined=[name for name, extra in extras if extra > 0],
     )
 

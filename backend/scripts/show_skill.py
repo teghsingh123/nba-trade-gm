@@ -38,7 +38,11 @@ def main() -> None:
         }
 
     ratings = {
-        name: skill_rating(lines_by_player[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick))
+        name: skill_rating(
+            lines_by_player[p.nba_player_id],
+            *starting_guess(p.draft_year, p.draft_pick),
+            age_in_season(p.birth_date, CURRENT_SEASON) if p.birth_date else None,
+        )
         for name, p in players.items()
     }
     ranked = sorted(ratings.items(), key=lambda kv: kv[1], reverse=True)

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { formatAssets, formatInjury, formatSalary, formatValue } from "./format"
+import { formatAssets, formatInjury, formatSalary, formatValue, splitByGain, tradesText, tradeText } from "./format"
 
 test("shows a salary in millions", () => {
     expect(formatSalary(62_587_158)).toBe("$62.6M")
@@ -55,4 +55,39 @@ test("lists players first, then picks", () => {
         pair_better: false,
     }
     expect(formatAssets([player], [pick])).toBe("Moses Moody ($12.5M), GSW 2029 first-round pick")
+})
+
+test("keeps trades you'd overpay in apart from good ones", () => {
+    const idea = (your_net: number) => ({
+        other_team: "IND",
+        you_send: [],
+        you_get: [],
+        you_send_picks: [],
+        you_get_picks: [],
+        your_net,
+        their_net: 6_000_000,
+    })
+    const [good, small, bad] = [idea(5_000_000), idea(1_500_000), idea(-45_400_000)]
+    expect(splitByGain([small, good, bad])).toEqual({ good: [good], overpay: [small, bad] })
+})
+
+test("writes trades as plain text", () => {
+    const player = (name: string, salary: number) => ({ nba_player_id: 1, name, salary_this_season: salary })
+    const idea = {
+        other_team: "CHI",
+        you_send: [player("Draymond Green", 27_700_000)],
+        you_get: [player("Tre Jones", 8_000_000), player("Patrick Williams", 18_000_000)],
+        you_send_picks: [],
+        you_get_picks: [],
+        your_net: -2_600_000,
+        their_net: 7_600_000,
+    }
+    const text = [
+        "GSW sends: Draymond Green ($27.7M)",
+        "CHI sends: Tre Jones ($8.0M), Patrick Williams ($18.0M)",
+        "Value to GSW: -$2.6M",
+        "Value to CHI: +$7.6M",
+    ].join("\n")
+    expect(tradeText(idea, "GSW")).toBe(text)
+    expect(tradesText([idea, idea], "GSW")).toBe(`1. ${text}\n\n2. ${text}`)
 })

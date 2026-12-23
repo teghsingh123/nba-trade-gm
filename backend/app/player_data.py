@@ -12,13 +12,20 @@ from sqlalchemy.orm import Session
 from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, durability, expected_games_share
-from app.valuation.contract_signal import is_big_contract, just_extended, on_rookie_deal, skill_with_contract, will_be_restricted
+from app.valuation.contract_signal import (
+    is_big_contract,
+    just_extended,
+    on_rookie_deal,
+    second_round_veteran,
+    skill_with_contract,
+    will_be_restricted,
+)
 from app.valuation.draft_signal import starting_guess, starting_role
 from app.valuation.injury_severity import CurrentInjury, after_effects
-from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
+from app.valuation.picks import NEXT_DRAFT, PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON, SeasonLine, minutes_share, skill_rating
-from app.valuation.team_lens import TeamProfile
+from app.valuation.team_lens import LOYALTY_YEARS, TeamProfile
 from app.valuation.value import on_court_value
 
 SEASONS = 6  # contracts in the data run through 2031-32
@@ -85,9 +92,18 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
         else:
             healthy = availability_by_season(injury.expected_return if injury else None, today, SEASONS)
         games_share = expected_games_share(lines[p.nba_player_id], season_games, age, SEASONS)
-        stats_skill = skill_rating(lines[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick))
+        stats_skill = skill_rating(lines[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick), age)
         role = minutes_share(lines[p.nba_player_id], *starting_role(p.draft_year, p.draft_pick))
-        skill = skill_with_contract(stats_skill, salaries[p.nba_player_id], role, on_rookie_deal(p.draft_year))
+        # Only signed players get a banned_until from the day they joined (see load_players.py).
+        just_signed = p.banned_until is not None and p.joined_on is not None and p.joined_on >= SUMMER_START
+        skill = skill_with_contract(
+            stats_skill,
+            salaries[p.nba_player_id],
+            role,
+            on_rookie_deal(p.draft_year),
+            just_signed,
+            second_round_veteran(p.draft_year, p.draft_pick),
+        )
         skills = project_skill(skill, age, SEASONS)
         availability = [h * g for h, g in zip(healthy, games_share)]
         if injury:
@@ -117,6 +133,18 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     return result
 
 
+def years_with_team(joined_on: date | None, draft_year: int | None) -> int:
+    """Full seasons he's already played for his team, or 0 if we don't know.
+
+    joined_on is None for players still on the team that drafted them.
+    Example: Draymond Green, drafted in 2012 and never left -> 14
+    """
+    if joined_on is None:
+        return CURRENT_SEASON - draft_year if draft_year is not None else 0
+    first_season = joined_on.year if joined_on.month >= SUMMER_START.month else joined_on.year - 1
+    return CURRENT_SEASON - first_season
+
+
 def load_teams(session: Session) -> dict[int, TeamProfile]:
     """All 30 teams, keyed by nba_team_id."""
     # SQL adds up each team's salaries for us: GROUP BY makes one row per team.
@@ -127,6 +155,10 @@ def load_teams(session: Session) -> dict[int, TeamProfile]:
         .group_by(Player.nba_team_id)
     )
     payrolls = {team_id: total for team_id, total in rows}
+    long_time = defaultdict(set)
+    for p in session.scalars(select(Player).where(Player.nba_team_id.is_not(None))):
+        if years_with_team(p.joined_on, p.draft_year) >= LOYALTY_YEARS:
+            long_time[p.nba_team_id].add(p.nba_player_id)
     return {
         t.nba_team_id: TeamProfile(
             t.abbreviation,
@@ -136,6 +168,7 @@ def load_teams(session: Session) -> dict[int, TeamProfile]:
             payroll=int(payrolls.get(t.nba_team_id, 0)) + t.dead_money,
             wins=t.wins,
             losses=t.losses,
+            long_time=frozenset(long_time[t.nba_team_id]),
         )
         for t in session.scalars(select(Team))
     }
@@ -144,15 +177,22 @@ def load_teams(session: Session) -> dict[int, TeamProfile]:
 TANKING_STRENGTH = 0.5  # a tanking team rests its good players, so count only half its roster's strength
 
 
-def roster_strength(players: dict[int, PlayerInputs], teams: dict[int, TeamProfile]) -> dict[int, float]:
+def roster_strength(
+    players: dict[int, PlayerInputs], teams: dict[int, TeamProfile], years_ahead: int = 0
+) -> dict[int, float]:
     """{team id: the total on-court value of its players over a normal season}.
 
     Uses next season's availability, so one injury today doesn't move a 2029 pick.
+
+    For a later draft, everyone is that many years older: today's roster, but with Stephen
+    Curry at 41. We can't guess who leaves or arrives, and picks.py trusts these guesses
+    less each year.
     """
+    then = min(years_ahead, SEASONS - 1)  # skills are only projected this far
     strength = {tid: 0.0 for tid in teams}
     for p in players.values():
         if p.nba_team_id is not None:
-            strength[p.nba_team_id] += on_court_value(p.skills[0], p.availability[1], p.minutes_share)
+            strength[p.nba_team_id] += on_court_value(p.skills[then], p.availability[max(then, 1)], p.minutes_share)
     for tid, team in teams.items():
         if team.direction is TeamDirection.TANKING:
             strength[tid] *= TANKING_STRENGTH
@@ -164,8 +204,10 @@ def load_picks(
 ) -> dict[int, PickInputs]:
     """Every future draft pick, keyed by pick_id."""
     rows = session.scalars(select(DraftPick).order_by(DraftPick.draft_year, DraftPick.round, DraftPick.pick_id)).all()
-    strength = roster_strength(players, teams)
-    positions = {year: predicted_positions(year, strength, teams) for year in {p.draft_year for p in rows}}
+    positions = {
+        year: predicted_positions(year, roster_strength(players, teams, year - NEXT_DRAFT), teams)
+        for year in {p.draft_year for p in rows}
+    }
 
     def chances(p: DraftPick, team_id: int) -> list[float]:
         return spot_chances(p.draft_year, p.round, positions[p.draft_year][team_id], teams[team_id].abbreviation)

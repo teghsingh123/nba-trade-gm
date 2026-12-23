@@ -1,12 +1,22 @@
 """Tests for the team lens (app/valuation/team_lens.py): one player, different teams."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
 from app.models import TeamDirection
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import resale_share, TeamProfile, certainty, keep_value, player_value, restricted_value, value_to_team
+from app.valuation.team_lens import (
+    TeamProfile,
+    certainty,
+    keep_value,
+    player_price,
+    player_value,
+    resale_share,
+    restricted_value,
+    value_to_team,
+)
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -150,3 +160,26 @@ def test_a_good_player_is_kept_even_if_his_deal_is_not_guaranteed():
 @pytest.mark.parametrize("age, share", [(19, 1.0), (23, 1.0), (24, 0.85), (25, 0.7), (35, 0.7)])
 def test_young_players_keep_their_full_price(age, share):
     assert resale_share(age) == share
+
+
+def test_no_team_pays_much_more_than_the_going_rate_to_lose_a_bad_contract():
+    """Sacramento added a lottery pick to get rid of Keegan Murray, whom others minded far less."""
+    contract = {2026 + i: 30 * M for i in range(4)}
+    player = PlayerInputs(1, "Bad Contract", 1, 28, [0.10] * 6, [0.8] * 6, contract)
+    price = player_price(player, TeamProfile("TNK", TeamDirection.TANKING), PRESEASON)
+    assert price.own < price.market < 0
+    assert price.value == price.resale == pytest.approx(price.market / price.share)
+
+
+def test_a_team_never_pays_to_lose_a_long_time_player():
+    """Golden State was happy to give up Draymond Green, who has been there since 2012."""
+    veteran = PlayerInputs(7, "Long-Timer", 1, 36, [0.06] * 6, [0.7] * 6, {2026: 28 * M})
+    his_team = TeamProfile("GSW", TeamDirection.ALL_IN, long_time=frozenset({7}))
+    assert player_value(veteran, his_team, PRESEASON) == 0
+    assert player_value(veteran, TeamProfile("NOP", TeamDirection.ALL_IN), PRESEASON) < 0
+
+    benched = replace(veteran, minutes_share=0.4)  # about 14 minutes a night
+    assert player_value(benched, his_team, PRESEASON) < 0
+
+    star = PlayerInputs(7, "Star", 1, 28, [0.2] * 6, [0.8] * 6, {2026: 28 * M})
+    assert player_value(star, his_team, PRESEASON) == player_value(star, TeamProfile("X", TeamDirection.ALL_IN), PRESEASON)

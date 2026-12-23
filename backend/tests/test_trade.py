@@ -17,7 +17,7 @@ from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
-from app.valuation.trade import ACCEPT_MARGIN, judge_side, judge_trade, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, can_replace, judge_side, judge_trade, needed_back, net_needed, new_player_extra
 
 M = 1_000_000
 TODAY = date(2026, 12, 19)  # fixed, so the tests don't change as real time passes
@@ -237,5 +237,18 @@ def test_a_pick_replaces_a_veteran_but_not_a_young_player():
     buying = team(TeamDirection.BUYING)
     for_young = judge_side(buying, [], [young], TODAY, picks_in=[pick])
     for_veteran = judge_side(buying, [], [veteran], TODAY, picks_in=[pick])
-    assert (for_young.best_given, for_young.players_only) == ("Young", True)
+    assert (for_young.best_given, for_young.needed_back) == ("Young", "player")
     assert for_young.needs > for_veteran.needs == ACCEPT_MARGIN
+
+
+def test_only_a_star_replaces_a_star_in_his_prime():
+    """Indiana gave up Tyrese Haliburton for Jabari Smith Jr., a role player on a fair deal."""
+    role_player = make_player("Role Player", 0.12, 26, [15 * M] * 4)
+    pick = PickInputs(1, 2027, 1, "GSW", 1, tradable=True, guaranteed_to="GSW", market_value=60 * M)
+    assert needed_back(STAR) == "star"
+    assert can_replace(OLD_STAR, "star")
+    assert not can_replace(role_player, "star") and not can_replace(pick, "star")
+    assert needed_back(OLD_STAR) is None  # 33: his team can take a package
+
+    verdict = judge_side(team(TeamDirection.BUYING), [role_player], [STAR], TODAY)
+    assert verdict.needed_back == "star" and verdict.needs > ACCEPT_MARGIN

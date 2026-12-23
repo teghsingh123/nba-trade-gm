@@ -18,6 +18,8 @@ from SEASON_WEIGHTS before averaging.
 
 from dataclasses import dataclass
 
+from app.valuation.aging import age_change
+
 CURRENT_SEASON = 2026  # 2026-27
 
 PRIOR_PIE = 0.08  # where unknown players start: a bit below average (~0.10)
@@ -124,15 +126,43 @@ def season_skill(line: SeasonLine) -> float:
     return line.pie + scoring_bonus + defense_bonus(line) + on_off_bonus(line)
 
 
+# When we look back, no year counts as a bigger drop than age 34's, the oldest we've measured.
+# The steeper drops in AGE_CHANGE include players who fell out of the league. Someone still
+# playing at 38 didn't. On 26 seasons by players 37 and up, using the full drops rated them
+# far too low.
+BIGGEST_PAST_DROP = -0.012
+
+
+def aged_to_now(skill: float, season: int, age: int | None) -> float:
+    """What a past season says about him today: add the age curve for the years since.
+
+    James Harden's season at 35 says less about him at 37, and a 20-year-old's says he's
+    better by 22. Without this, old players kept credit for years they've aged out of.
+    Checked on 1,347 player-seasons since 2020: this predicted the next season better in
+    all six years, and most for players under 24 and over 32.
+
+    Example: 0.211 two seasons ago, now 37 -> 0.211 - 0.012 - 0.012 = 0.187
+    """
+    if age is None:
+        return skill
+    return skill + sum(
+        max(age_change(age - years_ago), BIGGEST_PAST_DROP) for years_ago in range(1, CURRENT_SEASON - season + 1)
+    )
+
+
 def skill_rating(
-    lines: list[SeasonLine], prior_pie: float = PRIOR_PIE, prior_minutes: float = PRIOR_MINUTES
+    lines: list[SeasonLine],
+    prior_pie: float = PRIOR_PIE,
+    prior_minutes: float = PRIOR_MINUTES,
+    age: int | None = None,
 ) -> float:
     """Blend a player's seasons into one shrunk skill number.
 
     Two steps:
 
     1. Average his seasons. Each season's "weight" is its total minutes times its
-       season weight, so recent seasons count more.
+       season weight, so recent seasons count more. With his age, older seasons
+       are first brought up to today (see aged_to_now).
     2. Pull that toward the prior, which counts as prior_minutes at prior_pie
        (first- and second-year players get their own: see draft_signal.py):
 
@@ -156,7 +186,7 @@ def skill_rating(
         weight = line.total_minutes * SEASON_WEIGHTS.get(CURRENT_SEASON - line.season, 0.0)
         if weight == 0:
             continue
-        total += weight * season_skill(line)
+        total += weight * aged_to_now(season_skill(line), line.season, age)
         weights += weight
         real_minutes += line.total_minutes
 

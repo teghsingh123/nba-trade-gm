@@ -24,7 +24,7 @@ from datetime import date
 
 from app.models import ContractOption, TeamDirection
 from app.valuation.player import PlayerInputs
-from app.valuation.skill import CURRENT_SEASON
+from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 from app.valuation.value import CAP_GROWTH, on_court_value, season_fraction_left
 
 # How much each team direction cares about on-court value in each season.
@@ -71,6 +71,14 @@ RESTRICTED_SEASONS = 4  # a usual second contract
 ROOKIE_MAX_SALARY = 41_000_000
 
 
+# A team never pays to get rid of someone who's been there this long. Without this, Golden
+# State was happy to lose Draymond Green (there since 2012), because his stats don't earn his
+# $27.7M. Other teams still see the usual price. Judgment: we tested two-man chemistry
+# instead, and only 10% of it lasted into the next season (25% for the most-used pairs).
+LOYALTY_YEARS = 8
+LOYALTY_MINUTES = 20  # a night. Nobody is loyal to a player who barely plays, like Jonathan Isaac in Orlando
+
+
 @dataclass
 class TeamProfile:
     """What the lens needs to know about a team (plain data, no database)."""
@@ -83,6 +91,7 @@ class TeamProfile:
     wins: int = 0  # this season so far, for predicting draft spots (picks.py)
     losses: int = 0
     fit: dict[int, float] = field(default_factory=dict)  # {player id: dollars}, from roster_fit.py
+    long_time: frozenset[int] = frozenset()  # ids of players who've been here LOYALTY_YEARS or more
 
     @property
     def cost_weight(self) -> float:
@@ -319,6 +328,7 @@ class PlayerPrice:
     fit: float
     market: float  # what the best typical buyer would pay
     share: float  # resale_share(): how much of that a GM can count on
+    loyal: bool = False  # a long-time regular on this team, so he never counts as less than $0
 
     @property
     def own(self) -> float:
@@ -326,8 +336,17 @@ class PlayerPrice:
         return sum(s.play + s.salary + s.after for s in self.seasons) + self.fit
 
     @property
+    def resale(self) -> float:
+        """What the team can count on if it trades him on: a bit worse than the market price.
+
+        For a bad contract that means paying a bit more than the going rate to lose it.
+        """
+        return self.market * self.share if self.market > 0 else self.market / self.share
+
+    @property
     def value(self) -> float:
-        return self.own if self.market <= 0 else max(self.own, self.share * self.market)
+        usual = max(self.own, self.resale)
+        return max(usual, 0.0) if self.loyal else usual
 
 
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
@@ -345,7 +364,11 @@ def player_price(player: PlayerInputs, team: TeamProfile, today: date) -> Player
     Example: Lauri Markkanen on tanking Utah. On the court he doesn't help them,
     so value_to_team() is negative. Without resale value Utah would give him away.
 
-    A bad contract has no buyer, so it stays negative.
+    It works the same way for a bad contract: a team never has to pay much more than the
+    going rate to lose one. Without this, Sacramento added its 2027 lottery pick to
+    get rid of Keegan Murray: the market had him at -$11M, but a tanking team felt -$30M.
+
+    Example: market -$11M, share 70% -> never worse than -$16M
     """
     # Salary isn't discounted: the team owes it however he plays.
     available = can_count_on(player)
@@ -364,4 +387,10 @@ def player_price(player: PlayerInputs, team: TeamProfile, today: date) -> Player
         )
 
     market = max(sum(s.play + s.salary + s.after for s in seasons_for(buyer)) for buyer in BUYERS)
-    return PlayerPrice(seasons_for(team), fit_value(player, team, today), market, resale_share(player.age))
+    return PlayerPrice(
+        seasons_for(team),
+        fit_value(player, team, today),
+        market,
+        resale_share(player.age),
+        loyal=player.nba_player_id in team.long_time and player.minutes_share * STARTER_MINUTES >= LOYALTY_MINUTES,
+    )

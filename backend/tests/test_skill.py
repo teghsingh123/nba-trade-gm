@@ -7,6 +7,7 @@ data is refreshed. Run from the backend folder:  uv run pytest
 import pytest
 
 from app.valuation.skill import (
+    CURRENT_SEASON,
     AVERAGE_DEFLECTIONS,
     AVERAGE_ON_OFF_DEFENSE,
     AVERAGE_ON_OFF_OFFENSE,
@@ -14,6 +15,7 @@ from app.valuation.skill import (
     PRIOR_PIE,
     SeasonLine,
     STARTER_MINUTES,
+    aged_to_now,
     minutes_share,
     on_off_bonus,
     season_skill,
@@ -113,3 +115,12 @@ def test_a_missed_season_does_not_make_a_proven_player_unknown():
     proven = [SeasonLine(2024, 75, 34, 0.18), SeasonLine(2025, 10, 34, 0.18)]
     assert skill_rating(proven) > 0.165
     assert minutes_share(proven) * STARTER_MINUTES > 31
+
+
+def test_old_seasons_are_brought_up_to_his_age_today():
+    two_years_ago = CURRENT_SEASON - 2
+    assert aged_to_now(0.211, two_years_ago, 37) == pytest.approx(0.187)  # James Harden
+    assert aged_to_now(0.12, two_years_ago, 23) > 0.12
+    assert aged_to_now(0.12, CURRENT_SEASON, 37) == 0.12  # this season needs no change
+    old, prime = (skill_rating([SeasonLine(two_years_ago, 75, 34, pie=0.17)], age=age) for age in (37, 28))
+    assert old < prime

@@ -50,6 +50,14 @@ def test_pick_lines_add_up_to_the_value(direction):
     assert sum(line.amount for line in giving.lines) == pytest.approx(giving.value, abs=SMALL)
 
 
+def test_loyalty_is_explained_and_still_adds_up():
+    team = TeamProfile("ANY", TeamDirection.BUYING, long_time=frozenset({1}))
+    reason = explain_player(PLAYERS[3], team, TODAY)  # the bad contract
+    assert reason.value == 0
+    assert sum(line.amount for line in reason.lines) == pytest.approx(0, abs=SMALL)
+    assert any("been with this team" in line.label for line in reason.lines)
+
+
 def test_facts_mention_what_changed_his_price():
     def facts(player):
         return " ".join(explain_player(player, TeamProfile("ANY", TeamDirection.BUYING), TODAY).facts)

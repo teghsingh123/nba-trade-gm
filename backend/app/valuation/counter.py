@@ -29,7 +29,7 @@ from app.valuation.picks import PickInputs, pick_cost, pick_value, stepien_probl
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra, picks_replace
+from app.valuation.trade import ACCEPT_MARGIN, can_replace, needed_back, net_needed, new_player_extra
 
 MAX_MOVES = 2
 MOST_YOU_MIGHT_OVERPAY = 10_000_000  # judgment: people do pay a little extra for a player they want
@@ -137,10 +137,10 @@ def find_counter(
             their_net = net(to_them, from_them, yours, theirs)
             your_net = net(to_you, from_you, theirs, yours)
             best = max((k for k in theirs if k[0] == "player"), key=lambda k: to_them[k], default=None)
-            picks_count = best is None or picks_replace(assets[best])
+            needs_back = needed_back(assets[best]) if best else None
             needed = net_needed(
                 to_them[best] if best else 0.0,
-                max((to_them[k] for k in yours if picks_count or k[0] == "player"), default=0.0),
+                max((to_them[k] for k in yours if can_replace(assets[k], needs_back)), default=0.0),
             ) + sum(new_player_extra(assets[k], to_them[k]) for k in theirs if k[0] == "player")
             most_you_pay = MOST_YOU_MIGHT_OVERPAY + needed - ACCEPT_MARGIN
             if their_net >= needed and your_net >= -most_you_pay:

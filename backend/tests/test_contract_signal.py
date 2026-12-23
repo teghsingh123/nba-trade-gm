@@ -2,7 +2,14 @@
 
 import pytest
 
-from app.valuation.contract_signal import just_extended, on_rookie_deal, skill_paid_for, skill_with_contract, will_be_restricted
+from app.valuation.contract_signal import (
+    just_extended,
+    on_rookie_deal,
+    second_round_veteran,
+    skill_paid_for,
+    skill_with_contract,
+    will_be_restricted,
+)
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import on_court_value
 
@@ -20,7 +27,7 @@ def test_skill_paid_for_is_on_court_value_backwards():
 
 def test_long_deal_lifts_a_defender_the_stats_miss():
     # Toumani Camara: bench-level stats, but four years at $18M+.
-    assert skill_with_contract(0.076, deal(18.1, 19.5, 21, 22.4)) == pytest.approx(0.104, abs=0.002)
+    assert skill_with_contract(0.076, deal(18.1, 19.5, 21, 22.4)) == pytest.approx(0.107, abs=0.002)
 
 
 def test_longer_deals_say_more():
@@ -92,3 +99,24 @@ def test_who_just_signed_a_rookie_extension():
     assert not just_extended(2023, 19, {2026: 5_700_000})  # hasn't signed one
     assert not just_extended(2024, 19, signed)  # still on his rookie deal in 2027-28
     assert not just_extended(2023, 45, signed)  # second-rounders have other contracts
+
+
+def test_a_free_agent_who_just_signed_is_worth_about_what_he_signed_for():
+    """Norman Powell: a starter's minutes, but nobody offered him more than $22M."""
+    powell = deal(22, 23)
+    assert skill_with_contract(0.18, powell, FULL) == 0.18
+    signed = skill_with_contract(0.18, powell, FULL, just_signed=True)
+    assert skill_paid_for(23 * M) < signed < 0.14
+    assert skill_with_contract(0.22, deal(42, 45), FULL, just_signed=True) == 0.22  # a max deal can't go higher
+
+
+def test_a_second_rounder_in_a_part_time_role_is_marked_down_by_year_three():
+    """Cam Spencer: 26, 22 minutes a night, and he had more trade value than Pascal Siakam."""
+    assert second_round_veteran(CURRENT_SEASON - 2, 53)
+    assert not second_round_veteran(CURRENT_SEASON - 1, 53)  # still new
+    assert not second_round_veteran(CURRENT_SEASON - 2, 11)  # a first-rounder
+    assert not second_round_veteran(None, None)
+    spencer = deal(2.4, 2.6, 2.8)
+    marked_down = skill_with_contract(0.15, spencer, LIMITED, rookie_deal=True, second_rounder=True)
+    assert skill_with_contract(0.15, spencer, LIMITED) < marked_down < 0.15
+    assert skill_with_contract(0.15, spencer, FULL, rookie_deal=True, second_rounder=True) == 0.15

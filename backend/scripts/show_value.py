@@ -50,7 +50,7 @@ def main() -> None:
             continue  # no contract in our data: nothing to trade
         age = age_in_season(player.birth_date, CURRENT_SEASON) if player.birth_date else DEFAULT_AGE
         skills = project_skill(
-            skill_rating(lines[pid], *starting_guess(player.draft_year, player.draft_pick)), age, SEASONS
+            skill_rating(lines[pid], *starting_guess(player.draft_year, player.draft_pick), age), age, SEASONS
         )
         available = availability_by_season(injury_return.get(pid), today, SEASONS)
         values[player.name] = surplus_by_season(

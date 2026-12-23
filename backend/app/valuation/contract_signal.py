@@ -28,8 +28,11 @@ the court. So this is about what GMs will pay, not proof that they're worse play
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 from app.valuation.value import CAP_GROWTH, DOLLARS_PER_PIE, REPLACEMENT_PIE, STAR_POWER
 
-TRUST_PER_EXTRA_SEASON = 0.25  # 1 season left: 0, 2: 0.25, 3: 0.5, 4 or more: 0.75
-MAX_TRUST = 0.75
+# It was 0.75 at most, and New Orleans gave up Herb Jones, a top defender signed through
+# 2029-30, just to be rid of him. How far to go is judgment: at 0.9 the model agreed with
+# fewer of the trade verdicts we check against.
+MAX_TRUST = 0.85
+TRUST_PER_EXTRA_SEASON = MAX_TRUST / 3  # 1 season left: 0, 2: 0.28, 3: 0.57, 4 or more: 0.85
 # Teams sign a player expecting a starter's minutes and the usual missed games.
 # If he plays less than that, his minutes_share still lowers his value.
 EXPECTED_PLAYING_TIME = 0.9 * 0.76
@@ -43,6 +46,17 @@ EXPECTED_PLAYING_TIME = 0.9 * 0.76
 LOW_PAY_TRUST = 1.0
 LIMITED_MPG = 22  # full effect at or below this many minutes a game...
 FULL_MPG = 30  # ...fading to none here: a coach who plays him this much believes in him
+# A second-rounder still on his first deal, in his third season or later: half as much. His
+# price was set early, but a part-time role by now still says something. Without this, Cam
+# Spencer (26, 22 minutes a night) had more trade value than Pascal Siakam. Judgment.
+SECOND_ROUND_TRUST = 0.5
+# A free agent who signed since the summer: every team could have had him at that price, so
+# his pay says as much as it does for a player on a long deal, whatever his minutes. Without
+# this, Houston gave up two first-round picks for Norman Powell (33, $22M a year) five
+# months after nobody offered him more. Checked on the 20 who signed for $5M or more: with
+# our stats alone their deals were already worth about $0 on average, so this only
+# matters for the odd one out.
+JUST_SIGNED_TRUST = 0.75
 NEAR_MAX_SALARY = 35_000_000  # max contracts start around $40M: pay this high was limited by the rules
 ROOKIE_DEAL_SEASONS = 4
 
@@ -58,6 +72,15 @@ def skill_paid_for(salary: float) -> float:
 def on_rookie_deal(draft_year: int | None) -> bool:
     """Could he still be on his first contract? Its price was set before he ever played."""
     return draft_year is not None and CURRENT_SEASON - draft_year < ROOKIE_DEAL_SEASONS
+
+
+def second_round_veteran(draft_year: int | None, draft_pick: int | None) -> bool:
+    """Is he a second-rounder in at least his third season?
+
+    His first contract was cheap because 30 teams passed on him, and by now he's had
+    two years to win a bigger role.
+    """
+    return draft_year is not None and draft_pick is not None and draft_pick > 30 and draft_year <= CURRENT_SEASON - 2
 
 
 def will_be_restricted(draft_year: int | None, draft_pick: int | None, salaries: dict[int, int]) -> bool:
@@ -106,14 +129,20 @@ def limited_role(minutes_share: float) -> float:
 
 
 def skill_with_contract(
-    skill: float, salaries: dict[int, int], minutes_share: float = 1.0, rookie_deal: bool = False
+    skill: float,
+    salaries: dict[int, int],
+    minutes_share: float = 1.0,
+    rookie_deal: bool = False,
+    just_signed: bool = False,
+    second_rounder: bool = False,
 ) -> float:
     """The stats skill, moved toward what his contract says.
 
-    Up when the contract says he's better; down only for a cheap veteran with limited minutes.
+    Up when the contract says he's better; down only for a cheap veteran with limited
+    minutes or one who just signed as a free agent.
 
     Example: Camara, stats 0.076, $18.1M a year with 4 seasons left
-        -> 0.076 + 0.75 * (0.113 - 0.076) = 0.104
+        -> 0.076 + 0.85 * (0.113 - 0.076) = 0.107
     Example: Ty Jerome, stats 0.202, $9.2M, 23 minutes a game
         -> 0.202 - 1.0 * 0.89 * (0.202 - 0.093) = 0.105
     """
@@ -124,8 +153,11 @@ def skill_with_contract(
     best_salary = max(pay / CAP_GROWTH ** (season - CURRENT_SEASON) for season, pay in salaries.items())
     paid_like = skill_paid_for(best_salary)
     if paid_like < skill:
-        if rookie_deal or best_salary >= NEAR_MAX_SALARY:
+        if best_salary >= NEAR_MAX_SALARY or (rookie_deal and not second_rounder):
             return skill
-        return skill - LOW_PAY_TRUST * limited_role(minutes_share) * (skill - paid_like)
+        trust = (SECOND_ROUND_TRUST if rookie_deal else LOW_PAY_TRUST) * limited_role(minutes_share)
+        if just_signed:
+            trust = max(trust, JUST_SIGNED_TRUST)
+        return skill - trust * (skill - paid_like)
     trust = min(TRUST_PER_EXTRA_SEASON * (len(salaries) - 1), MAX_TRUST)
     return skill + trust * (paid_like - skill)
