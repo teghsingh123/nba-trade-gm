@@ -14,6 +14,7 @@ from datetime import date
 
 from app.db import SessionLocal
 from app.player_data import load_players, load_teams
+from app.valuation.roster_fit import set_roster_fit
 from app.valuation.salary_rules import trade_problems
 from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict, judge_trade
 from scripts.name_matching import normalize_name
@@ -41,7 +42,9 @@ def main() -> None:
     today = date.today()
     with SessionLocal() as session:
         players = load_players(session, today)
-        teams = {t.abbreviation: (tid, t) for tid, t in load_teams(session).items()}
+        teams_by_id = load_teams(session)
+        set_roster_fit(players, teams_by_id)
+        teams = {t.abbreviation: (tid, t) for tid, t in teams_by_id.items()}
 
     def roster_pick(abbr: str, names: str):
         """Look up a team and the named players on its roster; exit with a message on any typo."""

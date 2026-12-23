@@ -18,4 +18,5 @@ class PlayerInputs:
     salaries: dict[int, int]  # {season: salary}; empty = no contract
     minutes_share: float = 1.0  # his role: 1.0 = a starter's 34 minutes a night, 0.5 = half that
     restricted: bool = False  # his team can match any offer when his contract ends (rookie deals)
+    position: str = ""  # "G", "F", "C" or a mix like "G-F"
     injury: CurrentInjury | None = None  # already counted in skills and availability

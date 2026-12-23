@@ -15,9 +15,10 @@ skill, injuries and contract); teams differ in which seasons they care about:
 - A star_hunting team pays a bit extra for stars.
 - A star is still worth something after his contract ends (see keep_value), and
   so is a player coming off his rookie deal (see restricted_value).
+- A player is worth more to a team that's thin at his position (see fit_value).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from app.models import TeamDirection
@@ -78,6 +79,7 @@ class TeamProfile:
     payroll: int = 0  # this season's salaries, for the NBA's trade rules (salary_rules.py)
     wins: int = 0  # this season so far, for predicting draft spots (picks.py)
     losses: int = 0
+    fit: dict[int, float] = field(default_factory=dict)  # {player id: dollars}, from roster_fit.py
 
     @property
     def cost_weight(self) -> float:
@@ -199,10 +201,29 @@ def certainty(age_now: int, years_ahead: int) -> float:
     return 1.0 - RISK_PER_YEAR * max(risky_years, 0)
 
 
+# Rosters change, so today's depth chart says less about each later season. Judgment.
+FIT_FADE = 0.5
+
+
+def fit_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
+    """What the team's need at his position adds or takes away while he's under contract.
+
+    Example: a guard on a crowded team (-$4M a season), 2 full seasons left, weights 2.0 and 1.3
+        -> -4M * 2.0 + -4M * 0.5 * 1.3 = -$10.6M
+    """
+    fit = team.fit.get(player.nba_player_id, 0.0)
+    total = 0.0
+    for i, weight in enumerate(SEASON_WEIGHTS[team.direction]):
+        season = CURRENT_SEASON + i
+        if season in player.salaries:
+            total += fit * FIT_FADE**i * weight * season_fraction_left(season, today)
+    return total
+
+
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     """What a player is worth to a team in a trade: the number judge_trade() uses.
 
-    Usually that's value_to_team(). But a team that has no use for him can still
+    Usually that's value_to_team() plus fit_value(). But a team that has no use for him can still
     trade him to a team that does, so he's never worth less than RESALE_SHARE of
     what a typical buyer would pay.
 
@@ -219,7 +240,7 @@ def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
             player.skills, can_count_on, player.salaries, today, t, player.minutes_share, player.restricted
         )
 
-    own = value_for(team)
+    own = value_for(team) + fit_value(player, team, today)
     market = max(value_for(buyer) for buyer in BUYERS)
     if market <= 0:
         return own

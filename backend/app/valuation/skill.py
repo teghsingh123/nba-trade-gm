@@ -54,8 +54,9 @@ AVERAGE_ON_OFF_DEFENSE = 2.17
 ON_OFF_OFFENSE_WEIGHT = 0.0021
 AVERAGE_ON_OFF_OFFENSE = -1.21
 # On/off is noisy: it also depends on teammates and luck. Count it in full only
-# with a lot of minutes: half at 1000 minutes, two thirds at 2000.
-ON_OFF_TRUST_MINUTES = 1000
+# with a lot of minutes: a third at 1000 minutes, half at 2000. Checked on 536
+# pairs of seasons: 2000 predicted a player's next on/off better than 1000 did.
+ON_OFF_TRUST_MINUTES = 2000
 
 # Minutes. 1.0 = a full-time starter's 34 a night. Like PRIOR_PIE, everyone
 # starts from a guess (a bench player's 12) that real games then outweigh.

@@ -114,6 +114,9 @@ Things it gets wrong or leaves out:
   rated partly by his salary, which helps defenders but also flatters some
   overpaid players. Cheap veterans who play under 30 minutes are marked down,
   because teams don't pay star prices for them.
+- **Positions are only guard, forward and center.** A player is worth less to a team
+  that's already deep at his position, but the model can't tell a point guard from a
+  shooting guard. Two guards arriving in one trade are each judged as if they came alone.
 - **Draft spots are a simplified guess.** They use this season's records, roster
   strength and the new 2027 lottery odds, but rank all 30 teams together instead of
   working out each conference's play-in. Rules after 2029 aren't decided, so the

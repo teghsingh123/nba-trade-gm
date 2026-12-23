@@ -53,7 +53,7 @@ name, as your own idea. If there is none, don't ask for anything else or suggest
 another deal.
 
 Explain the decision in 2 to 4 sentences. Give the real reason: which player \
-you value and why (age, contract, injury, timeline for your team's direction). \
+you value and why (age, contract, injury, position need, timeline for your team's direction). \
 Call get_player_profile for a player when you need a fact about him. Only use \
 facts from the verdict or from the tool: never invent stats, injuries or \
 contract details. Only a player who leaves your team takes his contract off your \
@@ -136,6 +136,9 @@ def _ask_claude(
         is minor (no lasting effect), moderate or major (misses extra games after he
         returns) or severe (also plays worse for good).
 
+        "your_depth_at_his_position" is "crowded" if your team already has good players
+        there, "thin" if it's short of them, or "normal".
+
         Args:
             nba_player_id: The player's id, from the trade verdict.
         """
@@ -216,6 +219,15 @@ def _trade_brief(
 # ---------------------------------------------------------------------------
 
 
+FIT_MATTERS = 1.5 * M  # smaller differences aren't worth mentioning
+
+
+def position_need(player: PlayerInputs, gm_team: TeamProfile) -> str:
+    """How much the GM's team needs his position, in one word for Claude."""
+    fit = gm_team.fit.get(player.nba_player_id, 0.0)
+    return "thin" if fit >= FIT_MATTERS else "crowded" if fit <= -FIT_MATTERS else "normal"
+
+
 def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> dict:
     """What the GM can learn about one player: a JSON-ready dict (plain str/int/float/list/dict values)."""
 
@@ -238,6 +250,8 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
     return {
         "name": player.name,
         "age": player.age,
+        "position": player.position,
+        "your_depth_at_his_position": position_need(player, gm_team),
         "contract_years_left": len(player.salaries),
         "restricted_free_agent_after": player.restricted,  # his team can match any offer
         "injury": {

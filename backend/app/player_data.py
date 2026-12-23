@@ -86,6 +86,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             salaries=salaries[p.nba_player_id],
             minutes_share=role,
             restricted=will_be_restricted(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
+            position=p.position,
             injury=injury,
         )
     return result

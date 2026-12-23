@@ -43,6 +43,7 @@ from app.valuation.counter import Offer, find_counter
 from app.valuation.finder import get_player, pick_packages, shop_player
 from app.valuation.injury_severity import severity_of
 from app.valuation.picks import PickInputs, stepien_problem
+from app.valuation.roster_fit import set_roster_fit
 from app.valuation.salary_rules import trade_problems
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.trade import TeamVerdict, judge_trade
@@ -270,6 +271,7 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
     check_save(session, request.save_id)
     today = date.today()
     players, teams = load_league(session, today, request.save_id)
+    set_roster_fit(players, teams)
 
     my_id = next((tid for tid, t in teams.items() if t.abbreviation == request.team.upper()), None)
     if my_id is None:
@@ -349,6 +351,7 @@ def create_trade_request(
 
     save = check_save(session, trade.save_id)
     players, teams = load_league(session, today, trade.save_id)
+    set_roster_fit(players, teams)
     picks = load_league_picks(session, players, teams, trade.save_id)
     teams_by_abbreviation = {t.abbreviation: (tid, t) for tid, t in teams.items()}
 
