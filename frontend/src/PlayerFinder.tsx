@@ -11,10 +11,13 @@ import { useState, type FormEvent } from "react"
 import { searchPlayers, type FoundPlayer, type PlayerFilters, type Team } from "./api"
 import { formatInjury, formatSalary } from "./format"
 import { type TradeStart } from "./ProposeTrade"
+import { useSave } from "./save"
 
 type Props = { myTeam: Team; onTrade: (start: TradeStart) => void }
 
 export default function PlayerFinder({ myTeam, onTrade }: Props) {
+    const { saveId } = useSave()
+
     // What's typed in the form. Inputs always hold text, so these are strings
     // ("" = not filled in); search() turns them into numbers.
     const [name, setName] = useState("")
@@ -30,7 +33,7 @@ export default function PlayerFinder({ myTeam, onTrade }: Props) {
     function search(e: FormEvent) {
         e.preventDefault() // a form normally reloads the page; we don't want that
 
-        const filters: PlayerFilters = {}
+        const filters: PlayerFilters = { save_id: saveId }
         if (name.trim()) filters.name = name.trim()
         if (position) filters.position = position
         if (maxAge) filters.max_age = Number(maxAge)

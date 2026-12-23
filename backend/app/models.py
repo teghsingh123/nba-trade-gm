@@ -1,13 +1,25 @@
-"""Database tables: teams, players, contracts, injuries, player season stats.
+"""Database tables: teams, players, contracts, injuries, player season stats, saves.
 
 These models are the source of truth for the schema. Alembic reads them to
 generate migrations.
 """
 
 import enum
-from datetime import date
+from datetime import date, datetime
+import uuid
 
-from sqlalchemy import ARRAY, BigInteger, CheckConstraint, Enum, ForeignKey, Identity, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    func,
+    Identity,
+    Integer,
+    String,
+    UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -199,3 +211,44 @@ class VisitorUsage(Base):
     day: Mapped[date] = mapped_column(primary_key=True)
     visitor: Mapped[str] = mapped_column(primary_key=True)  # a scrambled IP address, never the real one
     calls: Mapped[int]
+
+
+class Save(Base):
+    """One playthrough: the team you picked."""
+
+    __tablename__ = "saves"
+
+    save_id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Trade(Base):
+    """One trade a GM accepted in a save. What moved is in TradeAsset."""
+
+    __tablename__ = "trades"
+
+    trade_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    save_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("saves.save_id"), index=True)
+    other_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TradeAsset(Base):
+    """One player or draft pick that changed teams in the trade."""
+
+    __tablename__ = "trade_assets"
+
+    asset_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    trade_id: Mapped[int] = mapped_column(ForeignKey("trades.trade_id"), index=True)
+    # Each row uses one of these and leaves the other empty (see the rule below).
+    nba_player_id: Mapped[int | None] = mapped_column(ForeignKey("players.nba_player_id"))
+    pick_id: Mapped[int | None] = mapped_column(ForeignKey("draft_picks.pick_id"))
+    from_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
+    to_team_id: Mapped[int] = mapped_column(ForeignKey("teams.nba_team_id"))
+
+    __table_args__ = (
+        # Exactly one is empty: if the player is NULL the pick isn't, and the other way round.
+        CheckConstraint("(nba_player_id IS NULL) = (pick_id IS NOT NULL)", name="player_or_pick"),
+        CheckConstraint("from_team_id <> to_team_id", name="changes_teams"),
+    )

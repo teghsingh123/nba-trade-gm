@@ -16,6 +16,7 @@
 import { useState } from "react"
 import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
 import { formatAssets, formatInjury, formatSalary, formatValue } from "./format"
+import { useSave } from "./save"
 import { usePicks } from "./usePicks"
 import { useRoster } from "./useRoster"
 
@@ -33,6 +34,7 @@ type Offer = {
 type Props = { myTeam: Team; teams: Team[]; start: TradeStart | null }
 
 export default function ProposeTrade({ myTeam, teams, start }: Props) {
+    const { saveId, onTradeSaved } = useSave()
     const otherTeams = teams.filter((t) => t.abbreviation !== myTeam.abbreviation)
 
     const [otherAbbr, setOtherAbbr] = useState(start?.otherAbbr ?? otherTeams[0].abbreviation)
@@ -70,8 +72,16 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             team_b_sends: trade.theirSends,
             team_a_picks: trade.myPicks,
             team_b_picks: trade.theirPicks,
+            save_id: saveId,
         })
-            .then(setResult)
+            .then((answer) => {
+                if (answer.saved) {
+                    // Everyone has moved: untick them and load both rosters again.
+                    fillIn({ mySends: [], theirSends: [], myPicks: [], theirPicks: [] })
+                    onTradeSaved()
+                }
+                setResult(answer)
+            })
             // An ApiError is a problem the API explained ("X is not on UTA").
             // Anything else means the API couldn't be reached at all.
             .catch((e: Error) => setError(e instanceof ApiError ? e.message : `Could not reach the API: ${e.message}`))
@@ -121,7 +131,8 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             </table>
 
             <p>
-                <small>Teams can only take back about as much salary as they send, unless they have cap room.</small>
+                <small>Teams can only take back about as much salary as they send, unless they have cap room.
+                    If their GM accepts, the trade is final.</small>
             </p>
 
             <p>
@@ -263,6 +274,7 @@ function TradeAnswer({ result, myTeam, otherTeam, onAcceptCounter, onEditCounter
         <>
             <hr />
             <h2 className={accepted ? "good" : "bad"}>{accepted ? "Trade accepted" : "Trade declined"}</h2>
+            {result.saved && <p>The trade is done. Both rosters are updated.</p>}
             <p>
                 <b>
                     {otherTeam.city} {otherTeam.nickname} GM:

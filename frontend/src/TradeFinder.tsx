@@ -14,12 +14,14 @@ import { useState } from "react"
 import { findTrades, type FinderResult, type Team } from "./api"
 import { formatAssets, formatSalary, formatValue } from "./format"
 import { type TradeStart } from "./ProposeTrade"
+import { useSave } from "./save"
 import { useRoster } from "./useRoster"
 
 type Goal = "get" | "shop"
 type Props = { myTeam: Team; teams: Team[]; onTrade: (start: TradeStart) => void }
 
 export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
+    const { saveId } = useSave()
     const otherTeams = teams.filter((t) => t.abbreviation !== myTeam.abbreviation)
 
     const [goal, setGoal] = useState<Goal>("get")
@@ -65,7 +67,14 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
         if (playerId === null) return
         setSearching(true)
         clearAnswer()
-        findTrades({ team: myTeam.abbreviation, player_id: playerId, max_players: maxPlayers, keep, use_picks: usePicks })
+        findTrades({
+            team: myTeam.abbreviation,
+            player_id: playerId,
+            max_players: maxPlayers,
+            keep,
+            use_picks: usePicks,
+            save_id: saveId,
+        })
             .then(setResult)
             .catch((e: Error) => setError(e.message))
             .finally(() => setSearching(false))

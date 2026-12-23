@@ -5,6 +5,7 @@ Then open http://localhost:8000/docs to try every endpoint in the browser.
 """
 
 import unicodedata
+import uuid
 from collections.abc import Iterator
 from datetime import date
 from typing import Literal
@@ -16,8 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Injury, Player, PlayerSeasonStats, Team
-from app.player_data import load_picks, load_players, load_teams
+from app.models import Injury, Player, PlayerSeasonStats, Save, Team
+from app.player_data import load_players
 from app.schemas import (
     CounterOut,
     FinderRequest,
@@ -29,12 +30,15 @@ from app.schemas import (
     PlayerSearchOut,
     TradeIdeaOut,
     RosterPlayerOut,
+    SaveOut,
+    SaveRequest,
     TeamOut,
     TradeRequest,
     PlayerValueOut,
     TeamVerdictOut,
     TradeResult,  
 )
+from app.saves import load_league, load_league_picks, record_trade
 from app.valuation.counter import Offer, find_counter
 from app.valuation.finder import get_player, pick_packages, shop_player
 from app.valuation.injury_severity import severity_of
@@ -69,6 +73,16 @@ def get_session() -> Iterator[Session]:
     """
     with SessionLocal() as session:
         yield session
+
+
+def check_save(session: Session, save_id: uuid.UUID | None) -> Save | None:
+    """The save, or a 404 if it doesn't exist. No save_id = the real NBA, so None."""
+    if save_id is None:
+        return None
+    save = session.get(Save, save_id)
+    if save is None:
+        raise HTTPException(status_code=404, detail="That save doesn't exist")
+    return save
 
 
 @app.get("/health")
@@ -114,17 +128,17 @@ def to_roster_player(p: Player, inputs: PlayerInputs, injury: Injury | None) -> 
 
 
 @app.get("/teams/{abbreviation}/roster", response_model=list[RosterPlayerOut])
-def team_roster(abbreviation: str, session: Session = Depends(get_session)):
+def team_roster(abbreviation: str, save_id: uuid.UUID | None = None, session: Session = Depends(get_session)):
     """One team's players, with contract and injury, for building a trade."""
+    check_save(session, save_id)
     team = session.scalar(select(Team).where(Team.abbreviation == abbreviation.upper()))
     if team is None:
         raise HTTPException(status_code=404, detail=f"Unknown team: {abbreviation}")
 
-    inputs = load_players(session, date.today())
+    inputs, _ = load_league(session, date.today(), save_id)
     injuries = open_injuries(session)
-    players = session.scalars(
-        select(Player).where(Player.nba_team_id == team.nba_team_id).order_by(Player.name)
-    )
+    on_team = [pid for pid, p in inputs.items() if p.nba_team_id == team.nba_team_id]
+    players = session.scalars(select(Player).where(Player.nba_player_id.in_(on_team)).order_by(Player.name))
 
     return [
         to_roster_player(p, inputs[p.nba_player_id], injuries.get(p.nba_player_id))
@@ -145,13 +159,14 @@ def to_pick_out(p: PickInputs) -> PickOut:
 
 
 @app.get("/teams/{abbreviation}/picks", response_model=list[PickOut])
-def team_picks(abbreviation: str, session: Session = Depends(get_session)):
+def team_picks(abbreviation: str, save_id: uuid.UUID | None = None, session: Session = Depends(get_session)):
     """The future draft picks one team owns, soonest first."""
-    teams = load_teams(session)
+    check_save(session, save_id)
+    players, teams = load_league(session, date.today(), save_id)
     team_id = next((tid for tid, t in teams.items() if t.abbreviation == abbreviation.upper()), None)
     if team_id is None:
         raise HTTPException(status_code=404, detail=f"Unknown team: {abbreviation}")
-    picks = load_picks(session, load_players(session, date.today()), teams)
+    picks = load_league_picks(session, players, teams, save_id)
     return [to_pick_out(p) for p in picks.values() if p.owner_team_id == team_id]
 
 
@@ -179,6 +194,7 @@ def search_players(
     max_age: int | None = Query(default=None, ge=0),
     max_salary: int | None = Query(default=None, ge=0),
     healthy_only: bool = False,
+    save_id: uuid.UUID | None = None,
     session: Session = Depends(get_session),
 ):
     """Players on any team that match every filter given, highest salary first.
@@ -187,17 +203,16 @@ def search_players(
     A max_salary leaves out players with no contract in our data, because we
     can't tell what they cost.
     """
-    inputs = load_players(session, date.today())
+    check_save(session, save_id)
+    inputs, teams = load_league(session, date.today(), save_id)
     injuries = open_injuries(session)
     wanted_name = plain_text(name.strip())
 
-    # A join puts each player next to their team; players without one are left out.
-    rows = session.execute(
-        select(Player, Team.abbreviation).join(Team, Player.nba_team_id == Team.nba_team_id)
-    )
-
     found = []
-    for p, team in rows:
+    for p in session.scalars(select(Player)):
+        team_id = inputs[p.nba_player_id].nba_team_id
+        if team_id is None:  # free agents have their own page
+            continue
         player = to_roster_player(p, inputs[p.nba_player_id], injuries.get(p.nba_player_id))
         salary = player.salary_this_season
 
@@ -211,7 +226,7 @@ def search_players(
             continue
         if healthy_only and player.injury is not None:
             continue
-        found.append(PlayerSearchOut(**player.model_dump(), team=team))
+        found.append(PlayerSearchOut(**player.model_dump(), team=teams[team_id].abbreviation))
 
     # Highest salary first (no contract counts as 0), then by name.
     return sorted(found, key=lambda x: (-(x.salary_this_season or 0), x.name))
@@ -252,9 +267,9 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
     Ask for another team's player: which of your players would they take?
     Ask for your own player: what's the fairest offer from each team?
     """
+    check_save(session, request.save_id)
     today = date.today()
-    players = load_players(session, today)
-    teams = load_teams(session)
+    players, teams = load_league(session, today, request.save_id)
 
     my_id = next((tid for tid, t in teams.items() if t.abbreviation == request.team.upper()), None)
     if my_id is None:
@@ -270,7 +285,7 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
         if p.nba_team_id is not None:
             rosters[p.nba_team_id].append(p)
 
-    league_picks = list(load_picks(session, players, teams).values()) if request.use_picks else []
+    league_picks = list(load_league_picks(session, players, teams, request.save_id).values()) if request.use_picks else []
 
     def packages_with(other_id: int):
         """(what I could add, what they could add) when trading with this team."""
@@ -331,10 +346,10 @@ def create_trade_request(
     trade: TradeRequest, request: Request, session: Session = Depends(get_session)
 ) -> TradeResult:
     today = date.today()
-    
-    players = load_players(session, today)
-    teams = load_teams(session)
-    picks = load_picks(session, players, teams)
+
+    save = check_save(session, trade.save_id)
+    players, teams = load_league(session, today, trade.save_id)
+    picks = load_league_picks(session, players, teams, trade.save_id)
     teams_by_abbreviation = {t.abbreviation: (tid, t) for tid, t in teams.items()}
 
     # team checks
@@ -381,6 +396,10 @@ def create_trade_request(
 
     a_id, team_a = teams_by_abbreviation[a_abbr]
     b_id, team_b = teams_by_abbreviation[b_abbr]
+
+    # team A is always you, so it has to be the save's team
+    if save is not None and save.team_id != a_id:
+        raise HTTPException(status_code=400, detail=f"This save isn't playing as {a_abbr}")
 
     a_sends = pick_players(trade.team_a_sends, a_id, a_abbr)
     b_sends = pick_players(trade.team_b_sends, b_id, b_abbr)
@@ -437,6 +456,10 @@ def create_trade_request(
     ai_allowed = may_use_ai(session, request, today)
     reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter, ai_allowed)
 
+    saved = save is not None and verdict_b.accepts
+    if saved:
+        record_trade(session, save.save_id, a_id, b_id, a_sends + a_picks, b_sends + b_picks)
+
     return TradeResult(
         team_a=to_out(verdict_a),
         team_b=to_out(verdict_b),
@@ -450,4 +473,18 @@ def create_trade_request(
             team_a_net=round(counter.your_net),
             team_b_net=round(counter.their_net),
         ) if counter else None,
+        saved=saved,
     )
+
+
+@app.post("/saves", response_model=SaveOut, status_code=201)
+def create_save(request: SaveRequest, session: Session = Depends(get_session)):
+    """Start a new save. 201 means "created", instead of the usual 200 "ok"."""
+    team = session.scalar(select(Team).where(Team.abbreviation == request.team.upper()))
+    if team is None:
+        raise HTTPException(status_code=404, detail=f"Unknown team: {request.team}")
+
+    save = Save(team_id=team.nba_team_id)
+    session.add(save)
+    session.commit()  # without this, Postgres would throw the new row away
+    return SaveOut(save_id=save.save_id, team=team.abbreviation)

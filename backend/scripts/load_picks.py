@@ -19,11 +19,11 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.config import REPO_ROOT
 from app.db import SessionLocal
-from app.models import DraftPick, PickTerms, Team
+from app.models import DraftPick, PickTerms, Team, TradeAsset
 
 SOURCE_URL = "https://raw.githubusercontent.com/lblommesteyn/cap-lab/main/sources/picks.json"
 CACHE_FILE = REPO_ROOT / "data" / "raw" / "draft_picks.json"
@@ -126,17 +126,48 @@ def build_all(entries: list[dict], team_ids: dict[str, int]) -> list[DraftPick]:
     return picks
 
 
+def same_pick_key(p: DraftPick) -> tuple:
+    """What makes a pick the same pick, whoever owns it now."""
+    return (p.draft_year, p.round, p.original_team_id, tuple(p.pool_team_ids or ()), p.pool_rank)
+
+
+def update_picks(old: list[DraftPick], new: list[DraftPick]) -> tuple[list[DraftPick], list[DraftPick]]:
+    """Update the old picks to match the new ones. Returns (picks to add, picks to delete).
+
+    Trades in a save point at pick_id. So a pick we already have keeps its row and
+    its id, and only its owner and conditions change.
+    """
+    existing = {same_pick_key(p): p for p in old}
+    to_add = []
+    for pick in new:
+        match = existing.pop(same_pick_key(pick), None)
+        if match is None:
+            to_add.append(pick)
+            continue
+        match.owner_team_id = pick.owner_team_id
+        match.terms = pick.terms
+        match.note = pick.note
+    return to_add, list(existing.values())
+
+
 def main() -> None:
     entries = fetch_picks(refresh="--refresh" in sys.argv)
     with SessionLocal() as session:
         team_ids = {t.abbreviation: t.nba_team_id for t in session.scalars(select(Team))}
-        # Delete and insert in one transaction, like load_contracts.
-        session.execute(delete(DraftPick))
         picks = build_all(entries, team_ids)
-        session.add_all(picks)
+        to_add, to_delete = update_picks(list(session.scalars(select(DraftPick))), picks)
+        in_saves = set(session.scalars(select(TradeAsset.pick_id).where(TradeAsset.pick_id.is_not(None))))
+        stuck = [p.pick_id for p in to_delete if p.pick_id in in_saves]
+        if stuck:
+            sys.exit(f"Nothing changed: picks {stuck} are gone from the source, but trades in saves use them.")
+        # All in one transaction, like load_contracts.
+        for pick in to_delete:
+            session.delete(pick)
+        session.add_all(to_add)
         session.commit()
         clean = sum(p.terms is PickTerms.CLEAN for p in picks)
-        print(f"Picks loaded: {len(picks)} | free to trade: {clean} | with conditions: {len(picks) - clean}")
+        print(f"Picks loaded: {len(picks)} | new: {len(to_add)} | removed: {len(to_delete)}")
+        print(f"Free to trade: {clean} | with conditions: {len(picks) - clean}")
 
 
 if __name__ == "__main__":

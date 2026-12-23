@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app.models import PickTerms, TeamDirection
+from app.models import DraftPick, PickTerms, TeamDirection
 from app.valuation.finder import get_player, pick_packages
 from app.valuation.picks import (
     PickInputs,
@@ -20,7 +20,7 @@ from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile
 from app.valuation.trade import judge_trade
-from scripts.load_picks import RANKED_GROUPS, RankedGroup, build_all, build_pick, still_matches
+from scripts.load_picks import RANKED_GROUPS, RankedGroup, build_all, build_pick, still_matches, update_picks
 
 M = 1_000_000
 TODAY = date(2026, 12, 21)
@@ -248,3 +248,16 @@ def test_ranked_picks_replace_the_picks_they_are_made_of():
     assert len(built) == len(rows)
     assert [(p.pool_rank, p.owner_team_id) for p in built if p.pool_rank] == [(1, 3), (2, 4), (3, 3)]
     assert [p.original_team_id for p in built if not p.pool_rank] == [4]
+
+
+def test_reloading_picks_keeps_their_ids():
+    def pick(year: int, owner: int, pick_id: int | None = None) -> DraftPick:
+        return DraftPick(
+            pick_id=pick_id, draft_year=year, round=1, original_team_id=1, owner_team_id=owner, terms=PickTerms.CLEAN
+        )
+
+    traded, gone, new = pick(2027, owner=1, pick_id=50), pick(2028, owner=1, pick_id=51), pick(2029, owner=1)
+    to_add, to_delete = update_picks([traded, gone], [pick(2027, owner=2), new])
+    assert (traded.pick_id, traded.owner_team_id) == (50, 2)  # same row, new owner
+    assert to_add == [new]
+    assert to_delete == [gone]

@@ -38,6 +38,7 @@ export type FoundPlayer = RosterPlayer & { team: string }
 
 // `?` after a name means the field can be left out: only send the filters in use.
 export type PlayerFilters = {
+  save_id: string
   name?: string
   position?: string
   max_age?: number
@@ -71,6 +72,7 @@ export type FinderRequest = {
   max_players: number
   keep: number[] // your players the finder must not offer
   use_picks: boolean // may draft picks be added to even out a trade?
+  save_id: string
 }
 
 export type IdeaPlayer = {
@@ -101,6 +103,7 @@ export type TradeRequest = {
   team_b_sends: number[]
   team_a_picks: number[] // pick_ids
   team_b_picks: number[]
+  save_id: string // if they accept, the trade is stored in this save
 }
 
 export type PlayerValue = {
@@ -122,6 +125,7 @@ export type TradeResult = {
   gm_message: string
   gm_source: "ai" | "fallback"
   counter: Counteroffer | null // null = they said yes, or no small change would fix it
+  saved: boolean // true = they accepted, and the trade is now in your save
 }
 
 // The whole trade they'd accept instead, not just the changes.
@@ -173,14 +177,14 @@ export function getTeams(): Promise<Team[]> {
   return request<Team[]>("/teams")
 }
 
-/** One team's players. */
-export function getRoster(abbreviation: string): Promise<RosterPlayer[]> {
-  return request<RosterPlayer[]>(`/teams/${abbreviation}/roster`)
+/** One team's players, in this save. */
+export function getRoster(abbreviation: string, saveId: string): Promise<RosterPlayer[]> {
+  return request<RosterPlayer[]>(`/teams/${abbreviation}/roster?save_id=${saveId}`)
 }
 
-/** The future draft picks one team owns, soonest first. */
-export function getPicks(abbreviation: string): Promise<DraftPick[]> {
-  return request<DraftPick[]>(`/teams/${abbreviation}/picks`)
+/** The future draft picks one team owns in this save, soonest first. */
+export function getPicks(abbreviation: string, saveId: string): Promise<DraftPick[]> {
+  return request<DraftPick[]>(`/teams/${abbreviation}/picks?save_id=${saveId}`)
 }
 
 /** Players on any team that match every filter, highest salary first. */
@@ -204,6 +208,11 @@ function post<T>(path: string, data: unknown): Promise<T> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   })
+}
+
+/** Start a new save as this team. */
+export function createSave(team: string): Promise<{ save_id: string; team: string }> {
+  return post<{ save_id: string; team: string }>("/saves", { team })
 }
 
 /** Trades the other team's GM would accept, fairest first. */

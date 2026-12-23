@@ -10,13 +10,16 @@ If the database isn't up, every test here is skipped instead of failing.
 The players and teams below are real ones from the loaded data:
 """
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 
 from app.config import settings
 from app.db import SessionLocal
 from app.main import app
+from app.models import Save, Team, Trade, TradeAsset
 
 CURRY = 201939  # GSW
 LEBRON = 2544  # not on GSW
@@ -395,3 +398,122 @@ def test_same_player_twice_is_400(client):
 def test_malformed_json_is_422(client, body):
     """Pydantic rejects these before our code even runs."""
     assert client.post("/trades", json=body).status_code == 422
+
+
+# --- POST /saves ------------------------------------------------------------
+
+
+def test_new_save_is_stored_with_its_team(client):
+    response = client.post("/saves", json={"team": "mem"})  # lowercase on purpose
+    assert response.status_code == 201
+    assert response.json()["team"] == "MEM"
+
+    with SessionLocal() as session:
+        save = session.get(Save, uuid.UUID(response.json()["save_id"]))
+        assert save is not None
+        try:
+            assert session.get(Team, save.team_id).abbreviation == "MEM"
+        finally:
+            session.delete(save)  # this is the real database, so clean up
+            session.commit()
+
+
+def test_save_for_an_unknown_team_is_404(client):
+    response = client.post("/saves", json={"team": "XYZ"})
+    assert response.status_code == 404
+    assert "XYZ" in response.json()["detail"]
+
+
+# --- trades in a save -------------------------------------------------------
+
+
+@pytest.fixture
+def chi_save(client):
+    """A new CHI save. After the test, it and its trades are deleted (this is the real database)."""
+    save_id = client.post("/saves", json={"team": "CHI"}).json()["save_id"]
+    yield save_id
+    with SessionLocal() as session:
+        trade_ids = select(Trade.trade_id).where(Trade.save_id == uuid.UUID(save_id))
+        session.execute(delete(TradeAsset).where(TradeAsset.trade_id.in_(trade_ids)))
+        session.execute(delete(Trade).where(Trade.save_id == uuid.UUID(save_id)))
+        session.execute(delete(Save).where(Save.save_id == uuid.UUID(save_id)))
+        session.commit()
+
+
+def saved_assets(save_id: str) -> list[TradeAsset]:
+    with SessionLocal() as session:
+        query = select(TradeAsset).join(Trade).where(Trade.save_id == uuid.UUID(save_id))
+        return list(session.scalars(query))
+
+
+def test_only_an_accepted_trade_is_stored(client, chi_save):
+    # MEM wants more for taking Williams, so nothing is stored...
+    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save}
+    declined = client.post("/trades", json=offer).json()
+    assert declined["saved"] is False
+    assert saved_assets(chi_save) == []
+
+    # ...until CHI offers what they asked for.
+    counter = declined["counter"]
+    players_a = [p["nba_player_id"] for p in counter["team_a_sends"]]
+    players_b = [p["nba_player_id"] for p in counter["team_b_sends"]]
+    picks_a = [p["pick_id"] for p in counter["team_a_picks"]]
+    picks_b = [p["pick_id"] for p in counter["team_b_picks"]]
+    better = trade("CHI", players_a, "MEM", players_b)
+    better |= {"team_a_picks": picks_a, "team_b_picks": picks_b, "save_id": chi_save}
+    assert client.post("/trades", json=better).json()["saved"] is True
+
+    with SessionLocal() as session:
+        ids = {t.abbreviation: t.nba_team_id for t in session.scalars(select(Team))}
+    to_mem, to_chi = (ids["CHI"], ids["MEM"]), (ids["MEM"], ids["CHI"])
+    moved = {(a.nba_player_id, a.pick_id, a.from_team_id, a.to_team_id) for a in saved_assets(chi_save)}
+    assert moved == (
+        {(p, None, *to_mem) for p in players_a}
+        | {(p, None, *to_chi) for p in players_b}
+        | {(None, p, *to_mem) for p in picks_a}
+        | {(None, p, *to_chi) for p in picks_b}
+    )
+
+
+def test_trade_as_another_team_than_the_save_is_400(client, chi_save):
+    response = client.post("/trades", json=trade("GSW", [CURRY], "MEM", []) | {"save_id": chi_save})
+    assert response.status_code == 400
+    assert "GSW" in response.json()["detail"]
+
+
+def test_trade_in_a_save_that_does_not_exist_is_404(client):
+    response = client.post("/trades", json=trade("GSW", [CURRY], "MEM", []) | {"save_id": str(uuid.uuid4())})
+    assert response.status_code == 404
+
+
+def test_a_save_shows_its_own_trades_and_the_real_league_does_not(client, chi_save):
+    # Store a trade directly, so this doesn't depend on what a GM would accept.
+    with SessionLocal() as session:
+        ids = {t.abbreviation: t.nba_team_id for t in session.scalars(select(Team))}
+        saved = Trade(save_id=uuid.UUID(chi_save), other_team_id=ids["GSW"])
+        session.add(saved)
+        session.flush()
+        session.add(
+            TradeAsset(trade_id=saved.trade_id, nba_player_id=CURRY, from_team_id=ids["GSW"], to_team_id=ids["CHI"])
+        )
+        session.commit()
+
+    def roster(team: str, **params) -> list[int]:
+        return [p["nba_player_id"] for p in client.get(f"/teams/{team}/roster", params=params).json()]
+
+    assert CURRY in roster("CHI", save_id=chi_save)
+    assert CURRY not in roster("GSW", save_id=chi_save)
+    assert CURRY in roster("GSW")  # everyone else still sees the real league
+
+    [found] = search(client, name="Stephen Curry", save_id=chi_save)
+    assert found["team"] == "CHI"
+
+    # GSW can't trade him away again.
+    again = client.post("/trades", json=trade("CHI", [], "GSW", [CURRY]) | {"save_id": chi_save})
+    assert again.status_code == 400
+    assert "Stephen Curry is not on GSW" in again.json()["detail"]
+
+
+@pytest.mark.parametrize("path", ["/teams/GSW/roster", "/teams/GSW/picks", "/players"])
+def test_reading_a_save_that_does_not_exist_is_404(client, path):
+    assert client.get(path, params={"save_id": str(uuid.uuid4())}).status_code == 404

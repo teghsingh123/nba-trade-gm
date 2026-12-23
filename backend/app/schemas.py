@@ -6,6 +6,7 @@ Each class is one JSON object. FastAPI uses them to:
   - draw the interactive docs at /docs
 """
 
+import uuid
 from datetime import date
 
 from pydantic import BaseModel, Field
@@ -72,6 +73,7 @@ class FinderRequest(BaseModel):
     max_players: int = Field(default=2, ge=1, le=3)  # biggest package to try
     keep: list[int] = []  # your players the finder must not offer
     use_picks: bool = True  # may either team add draft picks to even out a trade?
+    save_id: uuid.UUID | None = None  # search your save's league instead of the real one
 
 
 class IdeaPlayerOut(BaseModel):
@@ -102,6 +104,7 @@ class TradeRequest(BaseModel):
     team_b_sends: list[int]
     team_a_picks: list[int] = []  # pick_ids
     team_b_picks: list[int] = []
+    save_id: uuid.UUID | None = None  # your save: if they accept, the trade is stored in it
 
 
 class PlayerValueOut(BaseModel):
@@ -134,3 +137,15 @@ class TradeResult(BaseModel):
     gm_message: str
     gm_source: Literal["ai", "fallback"]
     counter: CounterOut | None  # None = they said yes, or no small change would fix it
+    saved: bool  # True = they accepted and the trade is now in your save
+
+
+class SaveRequest(BaseModel):
+    """Start a new save as this team."""
+
+    team: str  # abbreviation, "MEM"
+
+
+class SaveOut(BaseModel):
+    save_id: uuid.UUID  # the website remembers this to open the save again
+    team: str

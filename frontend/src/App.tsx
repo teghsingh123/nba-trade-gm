@@ -4,15 +4,14 @@
 //   pick   -> the 30 teams in a grid; click yours
 //   office -> the front office: a menu (Roster, Propose Trade, ...) and the chosen screen
 //
-// Your team is saved in the browser (localStorage), so "Continue" brings you
-// back to it next time, even after closing the tab.
+// The browser remembers your save's id (see save.ts), so "Continue" brings you back to
+// it next time, even after closing the tab. The trades you made are in the database.
 
 import { useEffect, useState } from "react"
-import { getTeams, type Team } from "./api"
+import { createSave, getTeams, type Team } from "./api"
 import FrontOffice from "./FrontOffice"
+import { readStoredSave, SaveContext, writeStoredSave, type StoredSave } from "./save"
 import TeamGrid from "./TeamGrid"
-
-const SAVE_KEY = "nba-trade-gm:team" // where the save lives in localStorage
 
 // The free server goes to sleep when nobody's using it, and takes about a minute to
 // wake up. If the first request fails while it does, try again a few times.
@@ -27,9 +26,12 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [slow, setSlow] = useState(false)
   const [screen, setScreen] = useState<Screen>("start")
-  // The saved team's abbreviation, read once when the app starts.
+  // The save this browser remembers, read once when the app starts.
   // (Passing a function to useState runs it only on the first render.)
-  const [savedTeam, setSavedTeam] = useState<string | null>(() => localStorage.getItem(SAVE_KEY))
+  const [save, setSave] = useState<StoredSave | null>(readStoredSave)
+  const [tradesMade, setTradesMade] = useState(0)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
 
   useEffect(() => {
     let stopped = false
@@ -61,12 +63,37 @@ export default function App() {
   }, [])
 
   function startLeague(team: Team) {
-    localStorage.setItem(SAVE_KEY, team.abbreviation)
-    setSavedTeam(team.abbreviation)
-    setScreen("office")
+    setStarting(true)
+    setStartError(null)
+    createSave(team.abbreviation)
+      .then((created) => {
+        const newSave = { team: created.team, saveId: created.save_id }
+        writeStoredSave(newSave)
+        setSave(newSave)
+        setScreen("office")
+      })
+      .catch((e: Error) => setStartError(e.message))
+      .finally(() => setStarting(false))
   }
 
-  const myTeam = teams.find((t) => t.abbreviation === savedTeam)
+  function newLeague() {
+    // There's room for one save, so don't throw away someone's trades by accident.
+    if (save?.saveId && !window.confirm("Start over? You'll lose the trades in your current league.")) return
+    setStartError(null)
+    setScreen("pick")
+  }
+
+  function continueLeague(team: Team) {
+    if (save?.saveId) setScreen("office")
+    else startLeague(team) // from before real saves: only the team was remembered
+  }
+
+  const myTeam = teams.find((t) => t.abbreviation === save?.team)
+  const startMessage = startError ? (
+    <p className="bad">Could not start the league: {startError}</p>
+  ) : (
+    starting && <p>Starting your league...</p>
+  )
 
   if (error) return <p className="bad">Could not reach the server ({error}). Try again in a minute.</p>
   if (teams.length === 0) {
@@ -74,11 +101,22 @@ export default function App() {
   }
 
   if (screen === "pick") {
-    return <TeamGrid teams={teams} onPick={startLeague} onBack={() => setScreen("start")} />
+    return (
+      <>
+        {startMessage}
+        <fieldset disabled={starting} style={{ border: "none", padding: 0, margin: 0 }}>
+          <TeamGrid teams={teams} onPick={startLeague} onBack={() => setScreen("start")} />
+        </fieldset>
+      </>
+    )
   }
 
-  if (screen === "office" && myTeam) {
-    return <FrontOffice team={myTeam} teams={teams} onExit={() => setScreen("start")} />
+  if (screen === "office" && myTeam && save?.saveId) {
+    return (
+      <SaveContext value={{ saveId: save.saveId, tradesMade, onTradeSaved: () => setTradesMade((n) => n + 1) }}>
+        <FrontOffice team={myTeam} teams={teams} onExit={() => setScreen("start")} />
+      </SaveContext>
+    )
   }
 
   // The start screen
@@ -88,13 +126,16 @@ export default function App() {
       <p>Run a front office. Propose trades. Find out what the other GMs really think.</p>
       <hr />
       <p>
-        <button onClick={() => setScreen("pick")}>New League</button>{" "}
+        <button onClick={newLeague} disabled={starting}>
+          New League
+        </button>{" "}
         {myTeam && (
-          <button onClick={() => setScreen("office")}>
+          <button onClick={() => continueLeague(myTeam)} disabled={starting}>
             Continue: {myTeam.city} {myTeam.nickname}
           </button>
         )}
       </p>
+      {startMessage}
       <hr />
       <p>
         <small>

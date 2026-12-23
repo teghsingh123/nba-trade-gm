@@ -2,15 +2,17 @@
 
 import { useEffect, useState } from "react"
 import { getPicks, type DraftPick } from "./api"
+import { useSave } from "./save"
 
 type PicksState = { loading: boolean; picks: DraftPick[]; error: string | null }
 
 export function usePicks(team: string): PicksState {
+    const { saveId, tradesMade } = useSave()
     const [loaded, setLoaded] = useState<{ team: string; picks: DraftPick[]; error: string | null } | null>(null)
 
     useEffect(() => {
         let ignore = false
-        getPicks(team)
+        getPicks(team, saveId)
             .then((picks) => {
                 if (!ignore) setLoaded({ team, picks, error: null })
             })
@@ -20,7 +22,7 @@ export function usePicks(team: string): PicksState {
         return () => {
             ignore = true
         }
-    }, [team])
+    }, [team, saveId, tradesMade])
 
     if (loaded === null || loaded.team !== team) return { loading: true, picks: [], error: null }
     return { loading: false, picks: loaded.picks, error: loaded.error }
