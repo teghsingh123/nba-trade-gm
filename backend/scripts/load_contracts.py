@@ -9,21 +9,23 @@ Contract data courtesy of cap-lab by lblommesteyn
 Downloaded at run time into data/raw (git-ignored); not redistributed here.
 """
 
+import csv
 import json
 import sys
 import urllib.request
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.config import REPO_ROOT
 from app.db import SessionLocal
-from app.models import Contract, ContractOption
+from app.models import Contract, ContractOption, Team
 from scripts.name_matching import normalize_name, player_ids_by_name
 
 SOURCE_URL = (
     "https://raw.githubusercontent.com/lblommesteyn/cap-lab/main/sources/"
     "contracts_full_2026_27.json"
 )
+GUARANTEES_CSV = REPO_ROOT / "data" / "contract_guarantees.csv"  # by hand: the source doesn't have them
 CACHE_FILE = REPO_ROOT / "data" / "raw" / "contracts_2026_27.json"
 
 # Same player, spelled differently by the two sources: {cap-lab name: nba_api name}
@@ -73,6 +75,17 @@ def build_contracts(nba_player_id: int, entry: dict, first_season: int) -> list[
     return contracts
 
 
+def dead_money(entries: list[dict]) -> int:
+    """What a team still owes this season to players it waived."""
+    return round(sum(entry["years"][0] for entry in entries if entry.get("waived")))
+
+
+def load_guarantees() -> dict[tuple[str, int], int]:
+    """{(normalized player name, season): the part he's owed even if he's waived before it}"""
+    with open(GUARANTEES_CSV, newline="", encoding="utf-8") as f:
+        return {(normalize_name(r["player"]), int(r["season"])): int(r["guaranteed"]) for r in csv.DictReader(f)}
+
+
 def main() -> None:
     data = fetch_contracts(refresh="--refresh" in sys.argv)
     first_season = int(data["seasons"][0][:4])  # "2026-27" -> 2026
@@ -84,11 +97,14 @@ def main() -> None:
         # Instead: delete every contract, then insert fresh, in ONE transaction.
         # If anything fails before commit, the delete is rolled back too.
         session.execute(delete(Contract))
+        guarantees = load_guarantees()
+        teams = {t.abbreviation: t for t in session.scalars(select(Team))}
 
         loaded, unmatched, waived = 0, [], 0
         for team, entries in data["teams"].items():
+            teams[team].dead_money = dead_money(entries)
             for entry in entries:
-                if entry.get("waived"):  # dead money, not a tradable player
+                if entry.get("waived"):  # not a tradable player, but he's in dead_money
                     waived += 1
                     continue
                 name = NAME_ALIASES.get(entry["player"], entry["player"])
@@ -96,7 +112,10 @@ def main() -> None:
                 if pid is None:
                     unmatched.append(f"{entry['player']} ({team})")
                     continue
-                session.add_all(build_contracts(pid, entry, first_season))
+                contracts = build_contracts(pid, entry, first_season)
+                for contract in contracts:
+                    contract.guaranteed = guarantees.get((normalize_name(name), contract.season))
+                session.add_all(contracts)
                 loaded += 1
 
         session.commit()

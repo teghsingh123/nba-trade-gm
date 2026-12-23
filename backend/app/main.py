@@ -7,6 +7,7 @@ Then open http://localhost:8000/docs to try every endpoint in the browser.
 import unicodedata
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
@@ -26,9 +27,13 @@ from app.schemas import (
     FreeAgentOut,
     IdeaPlayerOut,
     InjuryOut,
+    LineOut,
     PickOut,
     PlayerSearchOut,
     TradeIdeaOut,
+    TradeWhyOut,
+    ReasonOut,
+    SideWhyOut,
     RosterPlayerOut,
     SaveOut,
     SaveRequest,
@@ -40,12 +45,14 @@ from app.schemas import (
 )
 from app.saves import load_league, load_league_picks, record_trade
 from app.valuation.counter import Offer, find_counter
+from app.valuation.explain import Line, explain_needs, explain_pick, explain_player, explain_team
 from app.valuation.finder import get_player, pick_packages, shop_player
 from app.valuation.injury_severity import severity_of
 from app.valuation.picks import PickInputs, stepien_problem
 from app.valuation.roster_fit import set_roster_fit
 from app.valuation.salary_rules import trade_problems
 from app.valuation.skill import CURRENT_SEASON
+from app.valuation.team_lens import TeamProfile
 from app.valuation.trade import TeamVerdict, judge_trade
 from app.valuation.player import PlayerInputs
 from app.ai_gm import gm_reply
@@ -343,12 +350,25 @@ def may_use_ai(session: Session, request: Request, today: date) -> bool:
     )
 
 
-@app.post("/trades", response_model=TradeResult)
-def create_trade_request(
-    trade: TradeRequest, request: Request, session: Session = Depends(get_session)
-) -> TradeResult:
-    today = date.today()
+@dataclass
+class CheckedTrade:
+    """A trade that passed every check, with everything needed to judge it."""
 
+    save: Save | None
+    players: dict[int, PlayerInputs]
+    league_picks: list[PickInputs]
+    a_id: int
+    team_a: TeamProfile
+    a_sends: list[PlayerInputs]
+    a_picks: list[PickInputs]
+    b_id: int
+    team_b: TeamProfile
+    b_sends: list[PlayerInputs]
+    b_picks: list[PickInputs]
+
+
+def check_trade(trade: TradeRequest, session: Session, today: date) -> CheckedTrade:
+    """Look up everything in a trade, or stop with an error that says what's wrong with it."""
     save = check_save(session, trade.save_id)
     if trade.complete and save is None:
         raise HTTPException(status_code=400, detail="Only a trade in a save can be completed")
@@ -437,6 +457,52 @@ def create_trade_request(
             problems.append(problem)
     if problems:
         raise HTTPException(status_code=400, detail="The NBA wouldn't allow this trade. " + " ".join(problems))
+
+    return CheckedTrade(save, players, league_picks, a_id, team_a, a_sends, a_picks, b_id, team_b, b_sends, b_picks)
+
+
+@app.post("/trades/explain", response_model=TradeWhyOut)
+def explain_trade(trade: TradeRequest, session: Session = Depends(get_session)):
+    """Why both teams value this trade the way they do. Never calls the AI and never saves anything."""
+    today = date.today()
+    t = check_trade(trade, session, today)
+    verdicts = judge_trade(t.team_a, t.a_sends, t.team_b, t.b_sends, today, t.a_picks, t.b_picks)
+
+    def lines_out(lines: list[Line]) -> list[LineOut]:
+        return [LineOut(label=line.label, amount=round(line.amount)) for line in lines]
+
+    def reasons(team: TeamProfile, sent: list[PlayerInputs], picks: list[PickInputs]) -> list[ReasonOut]:
+        found = [explain_player(p, team, today) for p in sent] + [explain_pick(p, team) for p in picks]
+        return [ReasonOut(name=r.name, value=round(r.value), lines=lines_out(r.lines), facts=r.facts) for r in found]
+
+    def side(team: TeamProfile, verdict: TeamVerdict, gets: tuple, gives: tuple) -> SideWhyOut:
+        return SideWhyOut(
+            team=team.abbreviation,
+            about=explain_team(team),
+            gets=reasons(team, *gets),
+            gives=reasons(team, *gives),
+            net=round(verdict.net),
+            needs=round(verdict.needs),
+            needs_lines=lines_out(explain_needs(verdict, gives[0])),
+            accepts=verdict.accepts,
+        )
+
+    from_a, from_b = (t.a_sends, t.a_picks), (t.b_sends, t.b_picks)
+    return TradeWhyOut(
+        team_a=side(t.team_a, verdicts[0], gets=from_b, gives=from_a),
+        team_b=side(t.team_b, verdicts[1], gets=from_a, gives=from_b),
+    )
+
+
+@app.post("/trades", response_model=TradeResult)
+def create_trade_request(
+    trade: TradeRequest, request: Request, session: Session = Depends(get_session)
+) -> TradeResult:
+    today = date.today()
+    t = check_trade(trade, session, today)
+    save, players, league_picks = t.save, t.players, t.league_picks
+    a_id, team_a, a_sends, a_picks = t.a_id, t.team_a, t.a_sends, t.a_picks
+    b_id, team_b, b_sends, b_picks = t.b_id, t.team_b, t.b_sends, t.b_picks
 
     #helper function to turn one TeamVerdict into one TeamVerdictOut
     def to_out(verdict:TeamVerdict) -> TeamVerdictOut:

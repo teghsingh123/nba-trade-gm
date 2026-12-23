@@ -16,7 +16,7 @@ from app.db import SessionLocal
 from app.player_data import load_players, load_teams
 from app.valuation.roster_fit import set_roster_fit
 from app.valuation.salary_rules import trade_problems
-from app.valuation.trade import ACCEPT_MARGIN, TeamVerdict, judge_trade
+from app.valuation.trade import TeamVerdict, judge_trade
 from scripts.name_matching import normalize_name
 
 
@@ -25,7 +25,7 @@ def millions(dollars: float) -> str:
 
 
 def print_verdict(v: TeamVerdict) -> None:
-    print(f"{v.team}: {'ACCEPTS' if v.accepts else 'DECLINES'}  (net {millions(v.net)}, needs {millions(ACCEPT_MARGIN)})")
+    print(f"{v.team}: {'ACCEPTS' if v.accepts else 'DECLINES'}  (net {millions(v.net)}, needs {millions(v.needs)})")
     for label, side in [("gets ", v.gets), ("gives", v.gives)]:
         if not side:
             print(f"  {label}  (nothing)")

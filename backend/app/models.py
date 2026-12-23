@@ -89,6 +89,8 @@ class Team(Base):
     star_hunting: Mapped[bool] = mapped_column(server_default="false")
     wins: Mapped[int] = mapped_column(server_default="0")  # this season, from load_standings
     losses: Mapped[int] = mapped_column(server_default="0")
+    # Still owed this season to players it waived. It counts against the cap.
+    dead_money: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
     def __repr__(self) -> str:
@@ -107,6 +109,7 @@ class Player(Base):
     birth_date: Mapped[date | None]
     draft_year: Mapped[int | None]  # NULL = undrafted (from load_draft)
     draft_pick: Mapped[int | None]  # 1 to 60, counting through both rounds
+    joined_on: Mapped[date | None]  # when his team signed or traded for him (NULL = drafted by them)
 
 
 class Contract(Base):
@@ -116,6 +119,7 @@ class Contract(Base):
     nba_player_id: Mapped[int] = mapped_column(ForeignKey("players.nba_player_id"))
     season: Mapped[int]  # 2026 means the 2026-27 season
     salary: Mapped[int] = mapped_column(BigInteger)
+    guaranteed: Mapped[int | None] = mapped_column(BigInteger)  # what he's owed if waived first (NULL = all of it)
     option_type: Mapped[ContractOption | None] = mapped_column(pg_enum(ContractOption, "contract_option"))
 
     __table_args__ = (

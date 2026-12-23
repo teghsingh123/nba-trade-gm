@@ -35,7 +35,10 @@ MAX_TRUST = 0.75
 EXPECTED_PLAYING_TIME = 0.9 * 0.76
 
 # For cheap veterans with limited minutes: how far to move down toward what they're paid.
-LOW_PAY_TRUST = 0.5
+# Teams paid players like this even less than our stats at half strength said, and in past
+# seasons the ones playing 24 to 28 minutes gave only 56% of the value we expected two
+# years later. That's 19 players, so 0.75 is partly judgment.
+LOW_PAY_TRUST = 0.75
 LIMITED_MPG = 18  # full effect at or below this many minutes a game...
 FULL_MPG = 30  # ...fading to none here: a coach who plays him this much believes in him
 NEAR_MAX_SALARY = 35_000_000  # max contracts start around $40M: pay this high was limited by the rules
@@ -66,6 +69,34 @@ def will_be_restricted(draft_year: int | None, draft_pick: int | None, salaries:
     return max(salaries) == draft_year + ROOKIE_DEAL_SEASONS - 1
 
 
+# Teams sign cheap players and trade them months later all the time: Golden State did it
+# with Kyle Anderson (about $9M a year) in the Jimmy Butler trade. A big deal is different.
+BIG_CONTRACT = 10_000_000  # a year. Judgment
+
+
+def salary_after_this_season(salaries: dict[int, int]) -> float:
+    """His average yearly salary from next season on, or 0 if his deal ends this season."""
+    still_to_come = [pay for season, pay in salaries.items() if season > CURRENT_SEASON]
+    return sum(still_to_come) / len(still_to_come) if still_to_come else 0.0
+
+
+def is_big_contract(salaries: dict[int, int]) -> bool:
+    return salary_after_this_season(salaries) >= BIG_CONTRACT
+
+
+def just_extended(draft_year: int | None, draft_pick: int | None, salaries: dict[int, int]) -> bool:
+    """Did he sign a rookie extension before this season?
+
+    A first-round pick may sign one in the summer before his fourth season. So if he's in
+    his fourth season and already has a salary after it, that's when he signed.
+    Example: Brandin Podziemski, drafted in 2023, is signed through 2031-32.
+    """
+    if draft_year is None or draft_pick is None or draft_pick > 30 or not salaries:
+        return False
+    last_rookie_season = draft_year + ROOKIE_DEAL_SEASONS - 1
+    return last_rookie_season == CURRENT_SEASON and max(salaries) > last_rookie_season
+
+
 def limited_role(minutes_share: float) -> float:
     """1.0 = 18 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
     minutes = minutes_share * STARTER_MINUTES
@@ -82,7 +113,7 @@ def skill_with_contract(
     Example: Camara, stats 0.076, $18.1M a year with 4 seasons left
         -> 0.076 + 0.75 * (0.113 - 0.076) = 0.104
     Example: Ty Jerome, stats 0.202, $9.2M, 22 minutes a game
-        -> 0.202 - 0.5 * 0.66 * (0.202 - 0.093) = 0.166
+        -> 0.202 - 0.75 * 0.66 * (0.202 - 0.093) = 0.148
     """
     if not salaries:
         return skill

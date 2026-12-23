@@ -16,6 +16,7 @@ explanation.
   salary cap, salary matching and Stepien rules.
 - **Counteroffers:** when the other GM says no, it asks for a small change that would
   make it a yes, if there is one.
+- **Why?:** opens up any trade and shows the pieces behind each value. It's plain code, so it needs no AI.
 - **Trade Finder:** trades the other team would accept, for a player you want or one
   you're shopping.
 - **Player Finder, free agents and league pages** to browse all 30 teams.
@@ -51,6 +52,7 @@ uv run python -m scripts.load_draft
 uv run python -m scripts.load_standings
 uv run python -m scripts.load_picks
 uv run python -m scripts.load_injuries
+uv run python -m scripts.load_directions
 ```
 
 Start the API (in `backend`):
@@ -93,7 +95,8 @@ isn't running.
 - **Injuries:** [ESPN](https://www.espn.com/nba/injuries), downloaded at run time and not
   redistributed, plus my own corrections in `data/injury_corrections.csv`. They change daily;
   refresh with `uv run python -m scripts.load_injuries` from `backend`
-- **Team directions:** my own judgment, in `data/team_directions.csv`
+- **Team directions:** worked out from each team's record, roster and age (`app/valuation/direction.py`).
+  The cutoffs are my own judgment
 
 ## Next
 
@@ -117,9 +120,19 @@ Things it gets wrong or leaves out:
 - **Positions are only guard, forward and center.** A player is worth less to a team
   that's already deep at his position, but the model can't tell a point guard from a
   shooting guard. Two guards arriving in one trade are each judged as if they came alone.
-- **GMs pay less for players who are always hurt.** A regular who played under 70% of games
+- **GMs pay less for players who are always hurt.** A rotation player who played under 70% of games
   over the last six seasons is marked down. That's judgment about what GMs will pay: older
   injuries barely helped predict missed games. It can't tell an injury from a suspension.
+- **GMs want extra to give up the best player in a trade.** How much is judgment: half the gap
+  between him and the best single thing they get back.
+- **Partly guaranteed contracts are added by hand** in `data/contract_guarantees.csv`, because the salary
+  source doesn't list them. Only Kristaps Porziņģis is in there so far.
+- **Trade exceptions aren't counted.** Some trades the site blocks could be legal with one.
+- **Two prices are judgment.** Players 23 and younger keep their full trade price with every team, and a
+  draft pick loses 8% for each year of waiting.
+- **GMs want extra to move someone they just committed to.** That's a player they drafted this year, or
+  signed, extended or traded for since the summer at $10M+ a year. They want one more year of his
+  salary, which is judgment. Extensions are only spotted for players finishing their rookie deals.
 - **Draft spots are a simplified guess.** They use this season's records, roster
   strength and the new 2027 lottery odds, but rank all 30 teams together instead of
   working out each conference's play-in. Rules after 2029 aren't decided, so the

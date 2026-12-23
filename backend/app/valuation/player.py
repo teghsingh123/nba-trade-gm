@@ -1,6 +1,6 @@
 """One player, as the value model sees him (plain data, no database)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.valuation.injury_severity import CurrentInjury
 
@@ -20,4 +20,6 @@ class PlayerInputs:
     durability: float = 1.0  # below 1.0 = a long history of missed games, so GMs pay less
     restricted: bool = False  # his team can match any offer when his contract ends (rookie deals)
     position: str = ""  # "G", "F", "C" or a mix like "G-F"
+    just_joined: bool = False  # his team drafted him or took on his big contract since the summer
+    guaranteed: dict[int, int] = field(default_factory=dict)  # {season: what he's owed if waived before it}, when it isn't all
     injury: CurrentInjury | None = None  # already counted in skills and availability

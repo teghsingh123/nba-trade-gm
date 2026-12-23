@@ -4,6 +4,7 @@ These are the rules from the project brief, written as code. They use
 made-up players built from a few readable numbers, not the database.
 """
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -15,7 +16,7 @@ from app.valuation.contract_signal import skill_with_contract
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
-from app.valuation.trade import judge_trade
+from app.valuation.trade import ACCEPT_MARGIN, judge_trade, net_needed, new_player_extra
 
 M = 1_000_000
 TODAY = date(2026, 12, 19)  # fixed, so the tests don't change as real time passes
@@ -175,3 +176,47 @@ def test_tanking_team_sells_a_good_veteran_instead_of_giving_him_away():
     assert value_to_team(OLD_STAR.skills, OLD_STAR.availability, OLD_STAR.salaries, TODAY, tanking) < 0
     owner, _ = judge_trade(tanking, [OLD_STAR], team(TeamDirection.CONTENDING), [], TODAY)
     assert not owner.accepts
+
+
+# --- extra for the best player in the trade ------------------------------------
+
+
+def test_giving_up_the_best_player_needs_extra():
+    assert net_needed(100 * M, 40 * M) > net_needed(100 * M, 80 * M) > ACCEPT_MARGIN
+
+
+def test_no_extra_when_the_best_player_comes_back_or_a_bad_contract_leaves():
+    assert net_needed(60 * M, 70 * M) == ACCEPT_MARGIN
+    assert net_needed(-20 * M, -5 * M) == ACCEPT_MARGIN
+
+
+def test_a_pile_of_role_players_does_not_get_a_star():
+    """The pieces add up to more than he's worth, but none of them is close to him."""
+    role_players = [make_player(f"Role Player {n}", skill=0.13, age=25, salaries=[10 * M] * 4) for n in range(3)]
+    _, owner = judge_trade(team(TeamDirection.BUYING), role_players, team(TeamDirection.BUYING), [STAR], TODAY)
+    assert owner.net > ACCEPT_MARGIN
+    assert not owner.accepts
+    assert owner.best_given == "Prime Star"
+
+
+# --- extra for a player the team just got --------------------------------------
+
+
+def test_a_team_wants_extra_for_a_player_it_just_got():
+    kept = make_player("Kept", skill=0.12, age=24, salaries=[20 * M] * 4)
+    new = replace(kept, name="New", just_joined=True)
+    upgrade = make_player("Upgrade", skill=0.135, age=24, salaries=[20 * M] * 4)
+    _, usual = judge_trade(team(TeamDirection.BUYING), [upgrade], team(TeamDirection.BUYING), [kept], TODAY)
+    _, just_got = judge_trade(team(TeamDirection.BUYING), [upgrade], team(TeamDirection.BUYING), [new], TODAY)
+    assert just_got.net == pytest.approx(usual.net)
+    assert just_got.needs == pytest.approx(usual.needs + 20 * M)
+    assert (usual.just_joined, just_got.just_joined) == ([], ["New"])
+
+
+def test_no_extra_for_a_new_player_on_a_one_year_deal():
+    assert new_player_extra(replace(make_player("Rental", 0.12, 30, [15 * M]), just_joined=True)) == 0
+
+
+def test_the_extra_goes_by_the_new_deal_not_this_seasons_salary():
+    extended = replace(make_player("Extended", 0.12, 24, [6 * M, 19 * M, 21 * M]), just_joined=True)
+    assert new_player_extra(extended) == pytest.approx(20 * M)

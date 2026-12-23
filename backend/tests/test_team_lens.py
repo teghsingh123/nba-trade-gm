@@ -6,7 +6,7 @@ import pytest
 
 from app.models import TeamDirection
 from app.valuation.player import PlayerInputs
-from app.valuation.team_lens import TeamProfile, certainty, keep_value, player_value, restricted_value, value_to_team
+from app.valuation.team_lens import resale_share, TeamProfile, certainty, keep_value, player_value, restricted_value, value_to_team
 
 M = 1_000_000
 PRESEASON = date(2026, 10, 1)  # before the season, so every season counts in full
@@ -130,3 +130,23 @@ def test_restricted_seasons_stop_after_a_second_contract():
 
     assert value(5) > value(4)
     assert value(6) == pytest.approx(value(5))
+
+
+def test_a_season_that_is_not_guaranteed_cannot_hurt_much():
+    """Out for good, $20M a year, but only $3M of next season is guaranteed."""
+    team = TeamProfile("ANY", TeamDirection.BUYING)
+    salaries, summer = {2026: 20 * M, 2027: 20 * M}, date(2026, 9, 1)
+    full = value_to_team([0.1] * 6, [0.0] * 6, salaries, summer, team)
+    waivable = value_to_team([0.1] * 6, [0.0] * 6, salaries, summer, team, guaranteed={2027: 3 * M})
+    assert waivable - full == pytest.approx(17 * M * team.cost_weight)
+
+
+def test_a_good_player_is_kept_even_if_his_deal_is_not_guaranteed():
+    team = TeamProfile("ANY", TeamDirection.BUYING)
+    args = ([0.2] * 6, [0.76] * 6, {2026: 20 * M, 2027: 20 * M}, date(2026, 9, 1), team)
+    assert value_to_team(*args, guaranteed={2027: 3 * M}) == value_to_team(*args)
+
+
+@pytest.mark.parametrize("age, share", [(19, 1.0), (23, 1.0), (24, 0.85), (25, 0.7), (35, 0.7)])
+def test_young_players_keep_their_full_price(age, share):
+    assert resale_share(age) == share

@@ -10,9 +10,10 @@ decide its price:
     average one.
 
 The dollar numbers are set so that a pick costs about what the rookies it turns into
-are worth. The first-rounders of 2025 and 2026 average about $29M each in trade value
+are worth. The first-rounders of 2025 and 2026 average about $35M each in trade value
 (RESALE_SHARE of what a typical buyer would pay), counting the ones worth nothing as 0.
-The average first here is $28M.
+The average first here is $32M: a bit less, because Cooper Flagg alone is $5M of that
+average, and most drafts don't have a player like him.
 """
 
 import math
@@ -44,6 +45,11 @@ WIN_RATE_SPREAD = 0.15  # NBA win rates usually spread about this far from .500
 # We can guess about where a team will finish, not the exact place. So we average the
 # places around the guess. Without this, one place (16th to 17th) moved a pick by $16M.
 PLACES_OFF = 3
+
+# A pick years away helps nobody today, and the GM may be gone by the time it's used, so
+# it loses 8% for each year after the next draft. The size is judgment.
+# Without this, a 2033 first counted as much as a player who's already good.
+WAITING_FADE = 0.92
 
 
 @dataclass
@@ -87,11 +93,11 @@ class PickInputs:
 def slot_value(slot: int, round: int) -> float:
     """What the pick at this place in its round (1 to 30) is worth, in dollars.
 
-    First round:  #1 $125M, #5 $59M, #10 $26M, #20 $9M, #30 $6M
+    First round:  #1 $136M, #5 $69M, #10 $31M, #20 $10M, #30 $7M
     Second round: #1 (31st overall) $5M, down to $1M
     """
     if round == 1:
-        return (6 + 119 * math.exp(-(slot - 1) / 5)) * M
+        return (6 + 130 * math.exp(-(slot - 1) / 5.5)) * M
     return (5 - 4 * (slot - 1) / (TEAMS - 1)) * M
 
 
@@ -178,10 +184,18 @@ def ranked_chances(picks: Sequence[list[float]], rank: int) -> list[float]:
 def expected_value(chances: list[float], round: int) -> float:
     """A pick's price before any team's own preferences: each spot's value times its chance.
 
-    Examples (first round): worst team's 2027 pick -> $42M, 5th-worst -> $46M (more lottery
-    balls), best team's -> $11M. By 2033 all three are $26M to $30M.
+    Examples (first round): worst team's 2027 pick -> $48M, 5th-worst -> $53M (more lottery
+    balls), best team's -> $12M. By 2033 all three are $30M to $34M.
     """
     return sum(chance * slot_value(spot, round) for spot, chance in enumerate(chances, start=1))
+
+
+def team_share(pick: PickInputs, team: TeamProfile) -> float:
+    """How much of a pick's price counts for this team, before the wait (see pick_value)."""
+    weights = SEASON_WEIGHTS[team.direction]
+    first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
+    good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
+    return max(mean(good_years), RESALE_SHARE)
 
 
 def pick_value(pick: PickInputs, team: TeamProfile) -> float:
@@ -191,11 +205,12 @@ def pick_value(pick: PickInputs, team: TeamProfile) -> float:
     We average the team's season weights over those years: a rebuilding team counts
     a pick almost in full, an all-in team much less. Like a player, it's never worth
     less than RESALE_SHARE of its price, because the team can always trade it.
+    Then it loses WAITING_FADE for each year of waiting.
+
+    Example: a $34M pick in 2033, six drafts after the next one
+        -> a rebuilding team counts it at 34 * 0.92^6 = $20M
     """
-    weights = SEASON_WEIGHTS[team.direction]
-    first_season = pick.draft_year - CURRENT_SEASON  # his rookie year, as a position in weights
-    good_years = [weights[min(first_season + n, len(weights) - 1)] for n in (1, 2, 3)]
-    return pick.market_value * max(mean(good_years), RESALE_SHARE)
+    return pick.market_value * team_share(pick, team) * WAITING_FADE ** (pick.draft_year - NEXT_DRAFT)
 
 
 def stepien_problem(

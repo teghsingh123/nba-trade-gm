@@ -64,11 +64,11 @@ def test_finishing_in_the_bottom_three_is_worse_than_just_above_it():
 
 def test_one_place_in_the_standings_barely_moves_a_price():
     prices = [first(2027, position) for position in range(1, 31)]
-    assert max(abs(a - b) for a, b in zip(prices, prices[1:])) < 6 * M
+    assert max(abs(a - b) for a, b in zip(prices, prices[1:])) < 7 * M
 
 
 def test_average_first_costs_about_what_rookies_are_worth():
-    assert sum(slot_value(s, 1) for s in range(1, 31)) / 30 == pytest.approx(28 * M, abs=2 * M)
+    assert sum(slot_value(s, 1) for s in range(1, 31)) / 30 == pytest.approx(32 * M, abs=2 * M)
 
 
 def test_teams_barred_from_the_top_spots_have_a_cheaper_pick():
@@ -261,3 +261,12 @@ def test_reloading_picks_keeps_their_ids():
     assert (traded.pick_id, traded.owner_team_id) == (50, 2)  # same row, new owner
     assert to_add == [new]
     assert to_delete == [gone]
+
+
+def test_a_pick_far_away_is_worth_less_to_every_team():
+    def pick(year):
+        return PickInputs(year, year, 1, "GSW", 1, tradable=True, guaranteed_to="GSW", market_value=30_000_000)
+
+    for direction in TeamDirection:
+        team = TeamProfile("ANY", direction)
+        assert 0 < pick_value(pick(2033), team) < pick_value(pick(2028), team)

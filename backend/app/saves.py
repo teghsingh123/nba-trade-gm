@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Trade, TradeAsset
 from app.player_data import load_picks, load_players, load_teams
+from app.valuation.contract_signal import is_big_contract
 from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
@@ -75,6 +76,7 @@ def move_players(players: dict[int, PlayerInputs], teams: dict[int, TeamProfile]
             teams[player.nba_team_id].payroll -= salary
         teams[new_team_id].payroll += salary
         player.nba_team_id = new_team_id
+        player.just_joined = player.just_joined or is_big_contract(player.salaries)
 
 
 def move_picks(picks: dict[int, PickInputs], teams: dict[int, TeamProfile], moves: dict[int, int]) -> None:

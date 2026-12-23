@@ -141,6 +141,36 @@ class TradeResult(BaseModel):
     saved: bool  # True = the trade was completed and is now in your save
 
 
+class LineOut(BaseModel):
+    label: str
+    amount: int
+
+
+class ReasonOut(BaseModel):
+    """Why one player or pick is worth what it is. The lines add up to the value."""
+
+    name: str
+    value: int
+    lines: list[LineOut]
+    facts: list[str]
+
+
+class SideWhyOut(BaseModel):
+    team: str
+    about: list[str]  # how this team looks at any trade
+    gets: list[ReasonOut]
+    gives: list[ReasonOut]
+    net: int
+    needs: int  # the net it takes for a yes
+    needs_lines: list[LineOut]  # these add up to needs
+    accepts: bool
+
+
+class TradeWhyOut(BaseModel):
+    team_a: SideWhyOut
+    team_b: SideWhyOut
+
+
 class SaveRequest(BaseModel):
     """Start a new save as this team."""
 

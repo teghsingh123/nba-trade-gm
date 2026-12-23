@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.valuation.contract_signal import on_rookie_deal, skill_paid_for, skill_with_contract, will_be_restricted
+from app.valuation.contract_signal import just_extended, on_rookie_deal, skill_paid_for, skill_with_contract, will_be_restricted
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.value import on_court_value
 
@@ -48,7 +48,7 @@ LIMITED, FULL = 22 / 34, 33 / 34
 
 
 def test_cheap_veteran_with_limited_minutes_moves_toward_his_pay():
-    assert skill_with_contract(0.202, JEROME, LIMITED) == pytest.approx(0.166, abs=0.002)
+    assert skill_with_contract(0.202, JEROME, LIMITED) == pytest.approx(0.148, abs=0.002)
 
 
 def test_cheap_player_with_full_minutes_is_left_alone():
@@ -84,3 +84,11 @@ def test_rookie_deals_last_four_seasons():
 )
 def test_only_first_rounders_on_their_rookie_deal_will_be_restricted(draft_year, draft_pick, seasons, expected):
     assert will_be_restricted(draft_year, draft_pick, deal(*[10] * seasons)) is expected
+
+
+def test_who_just_signed_a_rookie_extension():
+    signed = {2026: 5_700_000, 2027: 19_000_000}
+    assert just_extended(2023, 19, signed)
+    assert not just_extended(2023, 19, {2026: 5_700_000})  # hasn't signed one
+    assert not just_extended(2024, 19, signed)  # still on his rookie deal in 2027-28
+    assert not just_extended(2023, 45, signed)  # second-rounders have other contracts

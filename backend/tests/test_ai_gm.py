@@ -22,7 +22,7 @@ from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile
-from app.valuation.trade import PlayerValue, TeamVerdict
+from app.valuation.trade import ACCEPT_MARGIN, PlayerValue, TeamVerdict
 
 M = 1_000_000
 TODAY = date(2026, 12, 20)
@@ -36,7 +36,7 @@ def verdict(gets: list[str], gives: list[str], net: float) -> TeamVerdict:
         gets=[PlayerValue(name, 0.0) for name in gets],
         gives=[PlayerValue(name, 0.0) for name in gives],
         net=net,
-        accepts=net >= ai_gm.ACCEPT_MARGIN,
+        accepts=net >= ACCEPT_MARGIN,
     )
 
 
@@ -193,3 +193,17 @@ def test_daily_limit_reached_uses_fallback(monkeypatch):
     monkeypatch.setattr(ai_gm, "_ask_claude", lambda *args: "Love this deal.")
     reply = gm_reply(TEAM, verdict(["A"], ["B"], 10 * M), [], TODAY, ai_allowed=False)
     assert reply.source == "fallback"
+
+
+def test_fallback_says_so_when_it_wants_more_for_the_best_player():
+    v = verdict(gets=["Role Player", "Pick"], gives=["Star"], net=12 * ai_gm.M)
+    v.accepts, v.needs, v.best_given = False, 30 * ai_gm.M, "Star"
+    text = ai_gm.fallback_explanation(v)
+    assert "more for Star" in text
+    assert "cost us" not in text  # they'd gain value, just not enough
+
+
+def test_fallback_says_so_when_they_just_got_him():
+    v = verdict(gets=["Pick"], gives=["Newcomer"], net=12 * ai_gm.M)
+    v.accepts, v.needs, v.just_joined = False, 25 * ai_gm.M, ["Newcomer"]
+    assert "only just committed to Newcomer" in ai_gm.fallback_explanation(v)

@@ -7,6 +7,10 @@ steady, and players in their 30s decline, faster each year.
 AGE_CHANGE says how much PIE changes during one year at each age. These are
 starting guesses on the PIE scale (average ~0.10, MVP level ~0.20). Later
 you can tune them by testing against real past seasons.
+
+Ages 22 and under were tuned that way, on seasons since 2017. At +0.008 a year, players
+of 20 and 21 went on to be worth about 40% more than we expected, even counting the
+ones who left the league. Ages 23 and 24 were already right.
 """
 
 from datetime import date
@@ -14,8 +18,8 @@ from datetime import date
 # Change in PIE over the year a player spends at this age.
 # Ages below/above the table use the first/last entry.
 AGE_CHANGE = {
-    21: +0.008,
-    22: +0.007,
+    21: +0.012,
+    22: +0.010,
     23: +0.006,
     24: +0.004,
     25: +0.003,

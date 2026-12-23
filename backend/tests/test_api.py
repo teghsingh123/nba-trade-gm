@@ -26,7 +26,8 @@ LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
 WILLIAMS = 1630172  # Patrick Williams, CHI; the model sees his long contract as a bad one
 HOLMGREN = 1631096  # OKC
-# Memphis (MEM) is the one team far enough under the salary cap to take a big contract for nothing.
+SCHRODER = 203471  # Dennis Schröder, CHA; his salary is close enough to Williams's to be a legal swap
+GRANT = 203924  # Jerami Grant, MEM; a big contract that isn't worth much
 
 
 @pytest.fixture(scope="module")
@@ -292,28 +293,51 @@ def test_net_is_gets_minus_gives(client):
         assert verdict["net"] == pytest.approx(gets - gives, abs=2)  # each value was rounded on its own
 
 
-def test_giving_away_a_star_for_nothing_is_declined(client):
-    body = client.post("/trades", json=trade("okc", [HOLMGREN], "MEM", [])).json()
+def test_giving_away_a_star_for_a_bad_contract_is_declined(client):
+    body = client.post("/trades", json=trade("okc", [HOLMGREN], "MEM", [GRANT])).json()
     okc = body["team_a"]
-    assert okc["gets"] == []
     assert okc["net"] < 0
     assert okc["accepts"] is False
 
 
 def test_their_counteroffer_is_a_trade_they_accept(client):
-    """CHI offers Patrick Williams for nothing. MEM wants something extra; give them exactly that."""
-    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "MEM", [])).json()
+    """CHI offers Patrick Williams for Dennis Schröder. CHA wants something extra; give them exactly that."""
+    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "CHA", [SCHRODER])).json()
     counter = body["counter"]
     assert counter is not None
     assert body["gm_message"].endswith("we have a deal.")
 
-    again = trade("CHI", ids_of(counter["team_a_sends"]), "MEM", ids_of(counter["team_b_sends"]))
+    again = trade("CHI", ids_of(counter["team_a_sends"]), "CHA", ids_of(counter["team_b_sends"]))
     again["team_a_picks"] = [p["pick_id"] for p in counter["team_a_picks"]]
     again["team_b_picks"] = [p["pick_id"] for p in counter["team_b_picks"]]
     answer = client.post("/trades", json=again).json()
     assert answer["team_b"]["accepts"] is True
     assert answer["counter"] is None  # nothing left to ask for
     assert (answer["team_a"]["net"], answer["team_b"]["net"]) == (counter["team_a_net"], counter["team_b_net"])
+
+
+def test_the_reasons_add_up_to_the_real_numbers(client, monkeypatch):
+    def not_allowed(*args):
+        raise AssertionError("explaining a trade asked for an AI call")
+
+    monkeypatch.setattr("app.main.may_use_ai", not_allowed)
+    offer = trade("CHI", [WILLIAMS], "CHA", [SCHRODER])
+    offer["team_a_picks"] = [next(p["pick_id"] for p in picks_of(client, "CHI") if p["tradable"])]
+    why = client.post("/trades/explain", json=offer).json()
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "ai_gm_enabled", False)
+    answer = client.post("/trades", json=offer).json()
+
+    for side in ("team_a", "team_b"):
+        assert why[side]["net"] == answer[side]["net"]
+        assert why[side]["accepts"] == answer[side]["accepts"]
+        assert sum(line["amount"] for line in why[side]["needs_lines"]) == pytest.approx(why[side]["needs"], abs=5)
+        for way in ("gets", "gives"):
+            assert [(r["name"], r["value"]) for r in why[side][way]] == [(p["name"], p["value"]) for p in answer[side][way]]
+
+
+def test_explaining_a_trade_that_breaks_the_rules_is_400(client):
+    assert client.post("/trades/explain", json=trade("GSW", [], "CHI", [WILLIAMS])).status_code == 400
 
 
 def test_no_counter_for_a_hopeless_offer(client):
@@ -326,17 +350,17 @@ def test_no_counter_for_a_hopeless_offer(client):
 
 def test_team_b_gm_replies_with_fallback(client):
     """Only team B has an AI GM; with no key its reply comes from the template."""
-    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "MEM", [])).json()
+    body = client.post("/trades", json=trade("CHI", [WILLIAMS], "CHA", [SCHRODER])).json()
     assert body["gm_source"] == "fallback"
-    assert body["gm_message"].startswith("We'll pass")  # MEM declines
+    assert body["gm_message"].startswith("We'll pass")  # CHA declines
     assert "Patrick Williams" in body["gm_message"]
 
 
 def test_gm_speaks_for_team_b_not_team_a(client):
-    """CHI (team B) dumps a bad contract on MEM (team A): the reply is CHI's yes, not MEM's no."""
-    body = client.post("/trades", json=trade("MEM", [], "CHI", [WILLIAMS])).json()
+    """CHI (team B) dumps a bad contract on CHA (team A): the reply is CHI's yes, not CHA's no."""
+    body = client.post("/trades", json=trade("CHA", [SCHRODER], "CHI", [WILLIAMS])).json()
     assert body["team_a"]["accepts"] is False
-    assert body["gm_message"].startswith("Deal. We're happy to move Patrick Williams")
+    assert body["gm_message"].startswith("Deal")
 
 
 # --- POST /trades: bad requests ---------------------------------------------
@@ -447,8 +471,8 @@ def saved_assets(save_id: str) -> list[TradeAsset]:
 
 
 def test_only_a_completed_and_accepted_trade_is_stored(client, chi_save):
-    # MEM wants more for taking Williams, so nothing is stored, even when we ask to complete it...
-    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save, "complete": True}
+    # CHA wants more than Williams, so nothing is stored, even when we ask to complete it...
+    offer = trade("CHI", [WILLIAMS], "CHA", [SCHRODER]) | {"save_id": chi_save, "complete": True}
     declined = client.post("/trades", json=offer).json()
     assert declined["saved"] is False
     assert saved_assets(chi_save) == []
@@ -459,7 +483,7 @@ def test_only_a_completed_and_accepted_trade_is_stored(client, chi_save):
     players_b = [p["nba_player_id"] for p in counter["team_b_sends"]]
     picks_a = [p["pick_id"] for p in counter["team_a_picks"]]
     picks_b = [p["pick_id"] for p in counter["team_b_picks"]]
-    better = trade("CHI", players_a, "MEM", players_b)
+    better = trade("CHI", players_a, "CHA", players_b)
     better |= {"team_a_picks": picks_a, "team_b_picks": picks_b, "save_id": chi_save}
     proposed = client.post("/trades", json=better).json()
     assert proposed["team_b"]["accepts"] is True
@@ -471,12 +495,12 @@ def test_only_a_completed_and_accepted_trade_is_stored(client, chi_save):
 
     with SessionLocal() as session:
         ids = {t.abbreviation: t.nba_team_id for t in session.scalars(select(Team))}
-    to_mem, to_chi = (ids["CHI"], ids["MEM"]), (ids["MEM"], ids["CHI"])
+    to_cha, to_chi = (ids["CHI"], ids["CHA"]), (ids["CHA"], ids["CHI"])
     moved = {(a.nba_player_id, a.pick_id, a.from_team_id, a.to_team_id) for a in saved_assets(chi_save)}
     assert moved == (
-        {(p, None, *to_mem) for p in players_a}
+        {(p, None, *to_cha) for p in players_a}
         | {(p, None, *to_chi) for p in players_b}
-        | {(None, p, *to_mem) for p in picks_a}
+        | {(None, p, *to_cha) for p in picks_a}
         | {(None, p, *to_chi) for p in picks_b}
     )
 
@@ -492,7 +516,7 @@ def test_completing_a_trade_never_uses_an_ai_call(client, chi_save, monkeypatch)
         raise AssertionError("completing a trade asked for an AI call")
 
     monkeypatch.setattr("app.main.may_use_ai", not_allowed)
-    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save, "complete": True}
+    offer = trade("CHI", [WILLIAMS], "CHA", [SCHRODER]) | {"save_id": chi_save, "complete": True}
     assert client.post("/trades", json=offer).json()["gm_source"] == "fallback"
 
 

@@ -10,6 +10,10 @@ def test_young_player_improves():
     skills = project_skill(0.10, 20, 3)
     assert skills[2] > skills[0]
 
+def test_a_20_year_old_improves_more_than_a_23_year_old():
+    at_20, at_23 = project_skill(0.12, 20, 3), project_skill(0.12, 23, 3)
+    assert at_20[2] - at_20[0] > 1.5 * (at_23[2] - at_23[0])
+
 def test_old_player_declines():
     skills = project_skill(0.25, 30, 4)
     assert skills[3] < skills[0]

@@ -91,6 +91,10 @@ def test_often_hurt_player_is_discounted():
     assert career(zion) == pytest.approx(217 / 439 / 0.70)
 
 
+def test_rotation_players_count_too():
+    assert career({s: 30 for s in range(2021, 2026)}, mpg=20) < 0.7
+
+
 def test_bench_seasons_say_nothing_about_injuries():
     assert career({s: 30 for s in range(2021, 2026)}, mpg=12) == 1.0
 

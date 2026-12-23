@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSeasonStats, Team, TeamDirection
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, durability, expected_games_share
-from app.valuation.contract_signal import on_rookie_deal, skill_with_contract, will_be_restricted
+from app.valuation.contract_signal import is_big_contract, just_extended, on_rookie_deal, skill_with_contract, will_be_restricted
 from app.valuation.draft_signal import starting_guess, starting_role
 from app.valuation.injury_severity import CurrentInjury, after_effects
 from app.valuation.picks import PickInputs, expected_value, predicted_positions, ranked_chances, spot_chances
@@ -22,6 +22,7 @@ from app.valuation.team_lens import TeamProfile
 from app.valuation.value import on_court_value
 
 SEASONS = 6  # contracts in the data run through 2031-32
+SUMMER_START = date(CURRENT_SEASON, 6, 15)  # signings and trades from here on are this season's plan
 DEFAULT_AGE = 27  # for the rare player with no birth date
 
 
@@ -41,6 +42,19 @@ def season_line(s: PlayerSeasonStats) -> SeasonLine:
     )
 
 
+def just_joined(
+    joined_on: date | None, draft_year: int | None, draft_pick: int | None, salaries: dict[int, int]
+) -> bool:
+    """Did his team commit to him since the summer?
+
+    Either it drafted him, or it signed, extended or traded for him on a big contract.
+    """
+    if draft_year == CURRENT_SEASON and draft_pick is not None:
+        return True
+    is_new = joined_on is not None and joined_on >= SUMMER_START
+    return is_big_contract(salaries) and (is_new or just_extended(draft_year, draft_pick, salaries))
+
+
 def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     """Every rostered player, keyed by nba_player_id."""
     lines = defaultdict(list)
@@ -50,9 +64,11 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
     season_games = defaultdict(int)
     for line in (line for player_lines in lines.values() for line in player_lines):
         season_games[line.season] = max(season_games[line.season], line.games_played)
-    salaries = defaultdict(dict)
+    salaries, guaranteed = defaultdict(dict), defaultdict(dict)
     for c in session.scalars(select(Contract)):
         salaries[c.nba_player_id][c.season] = c.salary
+        if c.guaranteed is not None:
+            guaranteed[c.nba_player_id][c.season] = c.guaranteed
     injuries = {
         i.nba_player_id: CurrentInjury(i.injury_type, i.expected_return_date)
         for i in session.scalars(select(Injury).where(Injury.actual_return_date.is_(None)))
@@ -84,10 +100,12 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             skills=skills,
             availability=availability,
             salaries=salaries[p.nba_player_id],
+            guaranteed=guaranteed[p.nba_player_id],
             minutes_share=role,
             restricted=will_be_restricted(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             position=p.position,
             durability=durability(lines[p.nba_player_id], season_games),
+            just_joined=just_joined(p.joined_on, p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             injury=injury,
         )
     return result
@@ -109,7 +127,7 @@ def load_teams(session: Session) -> dict[int, TeamProfile]:
             t.direction,
             t.cutting_salary,
             t.star_hunting,
-            payroll=int(payrolls.get(t.nba_team_id, 0)),
+            payroll=int(payrolls.get(t.nba_team_id, 0)) + t.dead_money,
             wins=t.wins,
             losses=t.losses,
         )

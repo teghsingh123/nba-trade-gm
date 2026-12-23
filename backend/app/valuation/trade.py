@@ -6,7 +6,8 @@ For each team:
 
 both measured with player_value() and pick_value() for THAT team. A team accepts only if its
 net is at least ACCEPT_MARGIN: real GMs don't take a dead-even deal, since
-every trade has risk and hassle.
+every trade has risk and hassle. It needs more than that to give up the best player in
+the deal (see net_needed) or a player it just got (see new_player_extra).
 
 The same trade can be a yes for one team and a no for the other, or a yes for
 both: a contender and a rebuilder can both win a trade, because they care
@@ -14,14 +15,54 @@ about different seasons. That's what makes trades happen in real life.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
+from app.valuation.contract_signal import salary_after_this_season
 from app.valuation.picks import PickInputs, pick_value
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import TeamProfile, player_value
 
 ACCEPT_MARGIN = 5_000_000  # a team needs to gain at least $5M of value to say yes
+
+# Three decent pieces can add up to a star, but no GM trades the star for them: only
+# five play at a time, and stars are the hardest thing to get. Without this, Washington gave
+# up AJ Dybantsa, the #1 pick, for Ty Jerome and two firsts. The size is judgment.
+BEST_PLAYER_PREMIUM = 0.5
+
+
+def net_needed(best_given: float, best_received: float) -> float:
+    """How much a team has to gain before it says yes.
+
+    best_given is the most valuable PLAYER it gives up; best_received is the most valuable
+    single player or pick it gets back. The bigger the step down, the more it needs.
+
+    Examples:
+        gives a $60M player, gets a $70M one           -> $5M, the usual
+        gives a $117M player, best thing back is $57M  -> 5 + 0.5 * 60 = $35M
+        gives away a bad contract                      -> $5M
+    """
+    step_down = max(best_given, 0.0) - max(best_received, 0.0)
+    return ACCEPT_MARGIN + BEST_PLAYER_PREMIUM * max(step_down, 0.0)
+
+
+def new_player_extra(player: PlayerInputs) -> float:
+    """The extra a team wants to move a player it just drafted or took on a big contract for.
+
+    just_joined says who counts (see player_data.py): since the summer, and $10M+ a year.
+
+    It just chose him and his contract, so it isn't ready to give up on him: one more
+    year of his salary, averaged over the seasons after this one. (A player who just signed
+    an extension still earns his old salary this season.) A player whose deal ends this season was never a long-term plan.
+    Without this, Cleveland threw in Peyton Watson four months after giving him $88M.
+    The size is judgment.
+
+    Examples:
+        Watson, $88M over 4 seasons          -> $22.5M
+        Podziemski, $110M extension           -> $22M
+        a veteran on a one-year deal         -> 0
+    """
+    return salary_after_this_season(player.salaries) if player.just_joined else 0.0
 
 
 @dataclass
@@ -40,7 +81,10 @@ class TeamVerdict:
     gets: list[PlayerValue]
     gives: list[PlayerValue]
     net: float  # total value of gets - total value of gives
-    accepts: bool  # net >= ACCEPT_MARGIN
+    accepts: bool  # net >= needs
+    needs: float = ACCEPT_MARGIN  # from net_needed(), plus new_player_extra()
+    best_given: str | None = None  # the player it wants extra for, if any
+    just_joined: list[str] = field(default_factory=list)  # players it just got, so it wants extra for them too
 
 
 def judge_side(
@@ -61,16 +105,22 @@ def judge_side(
     gets += [PlayerValue(p.name, pick_value(p, team)) for p in picks_in]
 
     gives = [PlayerValue(p.name, player_value(p, team, today)) for p in outgoing]
+    best = max(gives, key=lambda pv: pv.value, default=PlayerValue("", 0.0))  # before the picks: players only
     gives += [PlayerValue(p.name, pick_value(p, team)) for p in picks_out]
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
+    usual = net_needed(best.value, max((pv.value for pv in gets), default=0.0))
+    needs = usual + sum(new_player_extra(p) for p in outgoing)
 
     return TeamVerdict (
        team=team.abbreviation,
        gets=gets,
        gives=gives,
        net=net,
-       accepts = net >= ACCEPT_MARGIN 
+       accepts=net >= needs,
+       needs=needs,
+       best_given=best.name if usual > ACCEPT_MARGIN else None,
+       just_joined=[p.name for p in outgoing if new_player_extra(p) > 0],
     )
 
 

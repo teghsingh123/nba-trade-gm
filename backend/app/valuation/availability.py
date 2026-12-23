@@ -87,7 +87,9 @@ def expected_games_share(lines: list[SeasonLine], season_games: dict[int, int], 
 # once you know his last three seasons, older ones barely help predict the next. But no
 # GM would trade Jalen Williams for Zion Williamson, who has missed about half his games.
 NORMAL_DURABILITY = 0.70  # playing less than this over the years starts to cost him
-REGULAR_MPG = 24  # only count seasons with a real role: a benched player isn't a hurt one
+# Only count seasons in the rotation: a benched player isn't a hurt one. At 24 minutes this
+# skipped every sixth man, so Ty Jerome and Robert Williams III looked perfectly healthy.
+REGULAR_MPG = 18
 HISTORY_SEASONS = 6  # this season and the five before it
 MIN_GAMES_BEFORE_A_GAP = 41  # half a season: see durability()
 MIN_HISTORY_GAMES = 160  # about two seasons; less says too little

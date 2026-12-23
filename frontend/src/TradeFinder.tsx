@@ -10,11 +10,12 @@
 //  Team  You send            You get              Your value  Their value
 //  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { findTrades, type FinderResult, type Team } from "./api"
 import { formatAssets, formatSalary, formatValue } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 import { useSave } from "./save"
+import TradeWhy from "./TradeWhy"
 import { useRoster } from "./useRoster"
 
 type Goal = "get" | "shop"
@@ -188,12 +189,20 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
             </fieldset>
 
             {error && <p className="bad">Could not search: {error}</p>}
-            {result && <Ideas result={result} goal={goal} onTrade={onTrade} />}
+            {result && <Ideas result={result} goal={goal} myAbbr={myTeam.abbreviation} saveId={saveId} onTrade={onTrade} />}
         </>
     )
 }
 
-function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; onTrade: Props["onTrade"] }) {
+type IdeasProps = {
+    result: FinderResult
+    goal: Goal
+    myAbbr: string
+    saveId: string | null
+    onTrade: Props["onTrade"]
+}
+
+function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
     if (result.ideas.length === 0) {
         return (
             <p>
@@ -231,22 +240,40 @@ function Ideas({ result, goal, onTrade }: { result: FinderResult; goal: Goal; on
                         const theirPicks = idea.you_get_picks.map((p) => p.pick_id)
                         return (
                             // the ids together are unique to each trade, so they make a good key
-                            <tr key={[...mySends, "for", ...theirSends].join("-")}>
-                                <td>{idea.other_team}</td>
-                                <td>{formatAssets(idea.you_send, idea.you_send_picks)}</td>
-                                <td>{formatAssets(idea.you_get, idea.you_get_picks)}</td>
-                                <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
-                                <td>{formatValue(idea.their_net)}</td>
-                                <td>
-                                    <button
-                                        onClick={() =>
-                                            onTrade({ otherAbbr: idea.other_team, mySends, theirSends, myPicks, theirPicks })
-                                        }
-                                    >
-                                        Open trade
-                                    </button>
-                                </td>
-                            </tr>
+                            <Fragment key={[...mySends, "for", ...theirSends].join("-")}>
+                                <tr>
+                                    <td>{idea.other_team}</td>
+                                    <td>{formatAssets(idea.you_send, idea.you_send_picks)}</td>
+                                    <td>{formatAssets(idea.you_get, idea.you_get_picks)}</td>
+                                    <td className={idea.your_net >= 0 ? "good" : "bad"}>{formatValue(idea.your_net)}</td>
+                                    <td>{formatValue(idea.their_net)}</td>
+                                    <td>
+                                        <button
+                                            onClick={() =>
+                                                onTrade({ otherAbbr: idea.other_team, mySends, theirSends, myPicks, theirPicks })
+                                            }
+                                        >
+                                            Open trade
+                                        </button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td colSpan={6}>
+                                        <TradeWhy
+                                            trade={{
+                                                team_a: myAbbr,
+                                                team_a_sends: mySends,
+                                                team_b: idea.other_team,
+                                                team_b_sends: theirSends,
+                                                team_a_picks: myPicks,
+                                                team_b_picks: theirPicks,
+                                                save_id: saveId,
+                                                complete: false,
+                                            }}
+                                        />
+                                    </td>
+                                </tr>
+                            </Fragment>
                         )
                     })}
                 </tbody>

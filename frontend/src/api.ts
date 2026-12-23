@@ -139,6 +139,29 @@ export type Counteroffer = {
   team_b_net: number
 }
 
+export type Line = { label: string; amount: number } // whole dollars
+
+// Why one player or pick is worth what it is. The lines add up to the value.
+export type Reason = {
+  name: string
+  value: number
+  lines: Line[]
+  facts: string[]
+}
+
+export type SideWhy = {
+  team: string
+  about: string[] // how this team looks at any trade
+  gets: Reason[]
+  gives: Reason[]
+  net: number
+  needs: number // the net it takes for a yes
+  needs_lines: Line[] // these add up to needs
+  accepts: boolean
+}
+
+export type TradeWhy = { team_a: SideWhy; team_b: SideWhy }
+
 // Where the API lives. `npm run dev` uses uvicorn on your own machine; the
 // built site uses Render. (DEV is true only when running `npm run dev`.)
 const API_URL = import.meta.env.DEV
@@ -224,6 +247,11 @@ export function createSave(team: string): Promise<{ save_id: string; team: strin
 /** Trades the other team's GM would accept, fairest first. */
 export function findTrades(finder: FinderRequest): Promise<FinderResult> {
   return post<FinderResult>("/trade-finder", finder)
+}
+
+/** Why both teams value a trade the way they do. No AI, and nothing is saved. */
+export function explainTrade(trade: TradeRequest): Promise<TradeWhy> {
+  return post<TradeWhy>("/trades/explain", trade)
 }
 
 /** Send a trade; both teams' verdicts and the other GM's reply come back. */

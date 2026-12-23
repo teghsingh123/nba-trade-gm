@@ -31,7 +31,7 @@ from app.valuation.counter import Counter
 from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.team_lens import STAR_PIE, TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, PlayerValue, TeamVerdict
+from app.valuation.trade import PlayerValue, TeamVerdict
 from app.valuation.skill import CURRENT_SEASON, STARTER_MINUTES
 
 log = logging.getLogger(__name__)
@@ -201,8 +201,14 @@ def _trade_brief(
         "you_would_get": [item(p, arriving=True) for p in verdict.gets],
         "you_would_give": [item(p, arriving=False) for p in verdict.gives],
         "net_value_to_you": round(verdict.net),
-        "minimum_net_to_accept": ACCEPT_MARGIN,
+        "minimum_net_to_accept": round(verdict.needs),
     }
+    if verdict.best_given:
+        brief["why_the_minimum_is_higher"] = (
+            f"{verdict.best_given} is worth more to you than any one thing you'd get back, so you want extra for him"
+        )
+    if verdict.just_joined:
+        brief["you_just_got"] = f"You signed, extended, traded for or drafted {format_names(verdict.just_joined)} only months ago, so you want extra to move on"
     if counter:
         # Only the changes: everything else in the offer stays the same.
         brief["counteroffer"] = {
@@ -340,5 +346,20 @@ def fallback_explanation(verdict: TeamVerdict) -> str:
         # decline a free player: his contract costs more than he's worth to us
         return f"We'll pass, even for free. Taking on {gets_formatted} would cost us {amount} in value."
     
+    if verdict.net >= 0 and verdict.just_joined:
+
+        # the pieces add up, but we aren't ready to give up on someone we just got
+        return f"We'll pass. We only just committed to {format_names(verdict.just_joined)}, so it would take more than this."
+
+    if verdict.net >= 0 and verdict.best_given:
+
+        # the pieces add up, but we'd lose the best player in the deal
+        return f"We'll pass. It adds up on paper, but we'd be losing the best player in the deal, so we need more for {verdict.best_given}."
+
+    if verdict.net >= 0:
+
+        # a gain, but too small to bother
+        return f"We'll pass. Getting {gets_formatted} for {gives_formatted} doesn't help us enough."
+
     # normal decline: we'd lose value
     return f"We'll pass. Giving up {gives_formatted} for {gets_formatted} would cost us {amount} in value."

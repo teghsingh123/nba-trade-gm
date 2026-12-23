@@ -15,7 +15,8 @@ An "apron" is a payroll line above the salary cap. Each has tougher rules.
 
 Left out to keep it simple: minimum-salary contracts (which don't always need
 matching), trade exceptions saved from old trades, hard caps, no-trade clauses
-and roster limits. Payrolls only count players whose salary is in our data.
+and roster limits. Payrolls count players whose salary is in our data, plus what
+a team still owes players it waived.
 
 Sources: pr.nba.com/2026-27-salary-cap, fanspo.com/nba/trade-machine/rules
 """

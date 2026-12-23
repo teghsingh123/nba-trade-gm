@@ -121,6 +121,16 @@ def restricted_value(on_court: float, years_ahead: int) -> float:
     return RESTRICTED_SHARE * min(on_court, max_salary) + KEEP_CHANCE * max(on_court - max_salary, 0.0)
 
 
+@dataclass
+class SeasonValue:
+    """One season's part of a player's value to a team, in dollars. The parts add up to it."""
+
+    season: int
+    play: float = 0.0  # while he's under contract
+    salary: float = 0.0  # zero or below
+    after: float = 0.0  # a season after his contract: the chance to keep him
+
+
 def value_to_team(
     skills: list[float],
     availability: list[float],
@@ -129,13 +139,33 @@ def value_to_team(
     team: TeamProfile,
     minutes_share: float = 1.0,
     restricted: bool = False,
+    guaranteed: dict[int, int] | None = None,
 ) -> float:
-    """A player's total value to one team, in dollars (the formula at the top).
+    """A player's total value to one team, in dollars: all the parts from season_values()."""
+    parts = season_values(skills, availability, salaries, today, team, minutes_share, restricted, guaranteed)
+    return sum(s.play + s.salary + s.after for s in parts)
+
+
+def season_values(
+    skills: list[float],
+    availability: list[float],
+    salaries: dict[int, int],
+    today: date,
+    team: TeamProfile,
+    minutes_share: float = 1.0,
+    restricted: bool = False,
+    guaranteed: dict[int, int] | None = None,
+) -> list[SeasonValue]:
+    """A player's value to one team, season by season (the formula at the top).
 
     skills and availability are lists starting at CURRENT_SEASON; salaries is
     {season: salary}. Seasons after the contract only count for stars (keep_value)
     and, if restricted, for players coming off a rookie deal (restricted_value).
     A player with no contract at all is worth 0.
+
+    guaranteed is {season: dollars} for later seasons that aren't fully guaranteed. If he
+    isn't worth his salary, the team waives him first and only owes that part. Kristaps
+    Porzingis is owed $3M of his $20.5M in 2027-28, so that year can't hurt much.
 
     Example, today = Oct 1 (before the season, so fraction left = 1.0),
     one season: skill 0.20, fully available, $50M salary:
@@ -144,9 +174,9 @@ def value_to_team(
         tanking team    (weight 0.1):  0.1 * 120M - 0.7 * 50M = -$23M
     """
     if not salaries:
-        return 0.0
+        return []
     last_season = max(salaries)
-    total = 0.0
+    parts = []
 
     for i, (skill, available) in enumerate(zip(skills, availability)):
         season = CURRENT_SEASON + i
@@ -156,7 +186,7 @@ def value_to_team(
         if season > last_season:
             on_second_contract = restricted and season <= last_season + RESTRICTED_SEASONS
             after = restricted_value(on_court, i) if on_second_contract else keep_value(on_court, i)
-            total = total + weight * after
+            parts.append(SeasonValue(season, after=weight * after))
             continue
         if season not in salaries:
             continue
@@ -164,9 +194,15 @@ def value_to_team(
         cost = salaries[season] * team.cost_weight
         fraction_left = season_fraction_left(season, today)
 
-        total = total + (weight * on_court - cost) * fraction_left
+        play = weight * on_court
+        if guaranteed and season > CURRENT_SEASON and season in guaranteed:
+            owed = guaranteed[season] * team.cost_weight
+            if play - cost < -owed:  # cheaper to waive him
+                play, cost = 0.0, owed
 
-    return total
+        parts.append(SeasonValue(season, play * fraction_left, -cost * fraction_left))
+
+    return parts
 
 
 # Two typical buyers: one that wants to win now, one that wants the future.
@@ -175,6 +211,17 @@ BUYERS = [
     TeamProfile("FUT", TeamDirection.REBUILDING),
 ]
 RESALE_SHARE = 0.7  # the share of the market price a GM can count on getting
+
+# Every team wants promising young players, rebuilding ones most of all, so a GM can count
+# on the full price. Without this, Alex Sarr (21) was worth $44M to Golden State but only
+# $29M to rebuilding Washington, which gave him up for a salary dump and two firsts.
+# The ages are judgment.
+YOUNG_RESALE_SHARE = {23: 1.0, 24: 0.85}  # 23 or younger, then 24; from 25 on it's RESALE_SHARE
+
+
+def resale_share(age: int) -> float:
+    """The share of the market price a GM can count on getting for a player this old."""
+    return YOUNG_RESALE_SHARE.get(max(age, min(YOUNG_RESALE_SHARE)), RESALE_SHARE)
 
 # A GM doesn't pay full price for what a player might do in his 30s, years from now.
 # The age curve gives the likely decline, but not the risk of a sudden one. Without
@@ -220,12 +267,36 @@ def fit_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     return total
 
 
+@dataclass
+class PlayerPrice:
+    """What a player is worth to a team, still in pieces (explain.py shows them)."""
+
+    seasons: list[SeasonValue]
+    fit: float
+    market: float  # what the best typical buyer would pay
+    share: float  # resale_share(): how much of that a GM can count on
+
+    @property
+    def own(self) -> float:
+        """What he's worth to this team if it keeps him."""
+        return sum(s.play + s.salary + s.after for s in self.seasons) + self.fit
+
+    @property
+    def value(self) -> float:
+        return self.own if self.market <= 0 else max(self.own, self.share * self.market)
+
+
 def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
-    """What a player is worth to a team in a trade: the number judge_trade() uses.
+    """What a player is worth to a team in a trade: the number judge_trade() uses."""
+    return player_price(player, team, today).value
+
+
+def player_price(player: PlayerInputs, team: TeamProfile, today: date) -> PlayerPrice:
+    """A player's value to a team, with the pieces it's made of.
 
     Usually that's value_to_team() plus fit_value(). But a team that has no use for him can still
-    trade him to a team that does, so he's never worth less than RESALE_SHARE of
-    what a typical buyer would pay.
+    trade him to a team that does, so he's never worth less than resale_share() of
+    what a typical buyer would pay: 70% for most players, all of it for young ones.
 
     Example: Lauri Markkanen on tanking Utah. On the court he doesn't help them,
     so value_to_team() is negative. Without resale value Utah would give him away.
@@ -235,13 +306,17 @@ def player_value(player: PlayerInputs, team: TeamProfile, today: date) -> float:
     # Salary isn't discounted: the team owes it however he plays.
     can_count_on = [a * player.durability * certainty(player.age, i) for i, a in enumerate(player.availability)]
 
-    def value_for(t: TeamProfile) -> float:
-        return value_to_team(
-            player.skills, can_count_on, player.salaries, today, t, player.minutes_share, player.restricted
+    def seasons_for(t: TeamProfile) -> list[SeasonValue]:
+        return season_values(
+            player.skills,
+            can_count_on,
+            player.salaries,
+            today,
+            t,
+            player.minutes_share,
+            player.restricted,
+            player.guaranteed,
         )
 
-    own = value_for(team) + fit_value(player, team, today)
-    market = max(value_for(buyer) for buyer in BUYERS)
-    if market <= 0:
-        return own
-    return max(own, RESALE_SHARE * market)
+    market = max(sum(s.play + s.salary + s.after for s in seasons_for(buyer)) for buyer in BUYERS)
+    return PlayerPrice(seasons_for(team), fit_value(player, team, today), market, resale_share(player.age))

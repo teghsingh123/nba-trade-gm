@@ -1,0 +1,31 @@
+abbreviation,team,cutting_salary,star_hunting
+ATL,Atlanta Hawks,false,false
+BKN,Brooklyn Nets,false,true
+BOS,Boston Celtics,false,false
+CHA,Charlotte Hornets,false,false
+CHI,Chicago Bulls,false,false
+CLE,Cleveland Cavaliers,false,false
+DAL,Dallas Mavericks,false,false
+DEN,Denver Nuggets,false,false
+DET,Detroit Pistons,false,false
+GSW,Golden State Warriors,false,false
+HOU,Houston Rockets,false,false
+IND,Indiana Pacers,false,false
+LAC,Los Angeles Clippers,false,false
+LAL,Los Angeles Lakers,false,false
+MEM,Memphis Grizzlies,false,false
+MIA,Miami Heat,false,false
+MIL,Milwaukee Bucks,false,false
+MIN,Minnesota Timberwolves,false,false
+NOP,New Orleans Pelicans,false,false
+NYK,New York Knicks,false,false
+OKC,Oklahoma City Thunder,false,false
+ORL,Orlando Magic,false,false
+PHI,Philadelphia 76ers,false,false
+PHX,Phoenix Suns,false,false
+POR,Portland Trail Blazers,false,false
+SAC,Sacramento Kings,false,false
+SAS,San Antonio Spurs,false,false
+TOR,Toronto Raptors,false,false
+UTA,Utah Jazz,false,false
+WAS,Washington Wizards,false,false

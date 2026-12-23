@@ -8,10 +8,12 @@ We start from your offer and try every small change ("move"):
 
 and every pair of moves. A counter has to:
 
-    1. be a yes for them (the same ACCEPT_MARGIN as any trade)
+    1. be a yes for them (the same rules as judge_side())
     2. be allowed by the NBA's rules
     3. not be a bad deal for you: a GM doesn't bother asking for something you'd
-       laugh at. You may lose up to MOST_YOU_MIGHT_OVERPAY.
+       laugh at. You may lose up to MOST_YOU_MIGHT_OVERPAY,
+       plus whatever extra they need for giving up the best player in the deal
+       or one they just got.
 
 Out of those we take the one with the fewest moves, and then the best one for you.
 If nothing fits, there's no counter.
@@ -26,7 +28,7 @@ from app.valuation.picks import PickInputs, pick_value, stepien_problem
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN
+from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra
 
 MAX_MOVES = 2
 MOST_YOU_MIGHT_OVERPAY = 10_000_000  # judgment: people do pay a little extra for a player they want
@@ -117,7 +119,12 @@ def find_counter(
             yours, theirs = (sent_keys - remove) | add, asked_keys - withhold
             their_net = net(to_them, yours, theirs)
             your_net = net(to_you, theirs, yours)
-            if their_net >= ACCEPT_MARGIN and your_net >= -MOST_YOU_MIGHT_OVERPAY:
+            needed = net_needed(
+                max((to_them[k] for k in theirs if k[0] == "player"), default=0.0),
+                max((to_them[k] for k in yours), default=0.0),
+            ) + sum(new_player_extra(assets[k]) for k in theirs if k[0] == "player")
+            most_you_pay = MOST_YOU_MIGHT_OVERPAY + needed - ACCEPT_MARGIN
+            if their_net >= needed and your_net >= -most_you_pay:
                 candidates.append((count, -your_net, sorted(yours), sorted(theirs), their_net))
 
     # Best first, so we can stop at the first one the league allows.

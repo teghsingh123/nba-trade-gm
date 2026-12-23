@@ -15,9 +15,10 @@
 //  Their counteroffer: ...   [Accept and complete trade] [Edit it first]
 
 import { useState } from "react"
-import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
+import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict, type TradeRequest } from "./api"
 import { formatAssets, formatInjury, formatSalary, formatValue } from "./format"
 import { useSave } from "./save"
+import TradeWhy from "./TradeWhy"
 import { usePicks } from "./usePicks"
 import { useRoster } from "./useRoster"
 
@@ -74,6 +75,19 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         }
     }
 
+    function toRequest(trade: Offer, complete: boolean): TradeRequest {
+        return {
+            team_a: myTeam.abbreviation,
+            team_a_sends: trade.mySends,
+            team_b: otherAbbr,
+            team_b_sends: trade.theirSends,
+            team_a_picks: trade.myPicks,
+            team_b_picks: trade.theirPicks,
+            save_id: saveId,
+            complete,
+        }
+    }
+
     // Sends exactly the trade it's given, not the state: after setMySends(...) the state
     // variable still holds the OLD value until React redraws, so "set, then send" would
     // send the old trade.
@@ -84,16 +98,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setError(null)
         setDone(null)
         if (!complete) setResult(null) // when completing, keep their answer up until it's done
-        proposeTrade({
-            team_a: myTeam.abbreviation,
-            team_a_sends: trade.mySends,
-            team_b: otherAbbr,
-            team_b_sends: trade.theirSends,
-            team_a_picks: trade.myPicks,
-            team_b_picks: trade.theirPicks,
-            save_id: saveId,
-            complete,
-        })
+        proposeTrade(toRequest(trade, complete))
             .then((answer) => {
                 if (answer.saved) {
                     // Everyone has moved: untick them and load both rosters again.
@@ -171,6 +176,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             {result && (
                 <TradeAnswer
                     result={result}
+                    trade={toRequest({ mySends, theirSends, myPicks, theirPicks }, false)}
                     myTeam={myTeam}
                     otherTeam={otherTeam}
                     canComplete={saveId !== null}
@@ -286,6 +292,7 @@ function DraftPickList({ team, picked, onChange }: ListProps) {
 
 type TradeAnswerProps = {
     result: TradeResult
+    trade: TradeRequest // the trade they answered
     myTeam: Team
     otherTeam: Team
     canComplete: boolean // only in a league; there's nothing to complete when testing
@@ -298,6 +305,7 @@ type TradeAnswerProps = {
 /** Their GM's answer, then what each side's value model thinks of the deal. */
 function TradeAnswer({
     result,
+    trade,
     myTeam,
     otherTeam,
     canComplete,
@@ -350,6 +358,9 @@ function TradeAnswer({
                     <VerdictRow label={otherTeam.nickname} verdict={result.team_b} />
                 </tbody>
             </table>
+            <div>
+                <TradeWhy trade={trade} />
+            </div>
         </>
     )
 }

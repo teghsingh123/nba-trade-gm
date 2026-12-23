@@ -51,7 +51,7 @@ def test_the_starting_offer_really_is_a_no():
 
 
 def test_asks_for_a_pick_to_close_the_gap():
-    c = counter([STARTER], [TARGET], picks=PICKS)
+    c = counter([STARTER], [TARGET], picks=[pick(2027, 40 * M)])
     assert c.you_add and all(isinstance(a, PickInputs) for a in c.you_add)
     assert c.offer.you_send == [STARTER]
     assert c.offer.they_send == [TARGET]
@@ -87,7 +87,7 @@ def test_no_counter_when_nothing_is_close():
 @pytest.mark.parametrize(("years", "allowed"), [((2027, 2029), True), ((2027, 2028), False)])
 def test_counter_respects_the_stepien_rule(years, allowed):
     """It takes both picks to get to yes, but nobody may trade firsts two years in a row."""
-    free = [pick(year, 14 * M) for year in years]
+    free = [pick(year, 20 * M) for year in years]
     league = free + [p for p in PICKS if p.draft_year not in years]
     c = find_counter(YOU, [STARTER], THEM, Offer([STARTER], [TARGET], [], []), league, free, TODAY)
     assert (c is not None) == allowed

@@ -23,7 +23,7 @@ from app.valuation.picks import PickInputs, pick_value, stepien_problem
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN
+from app.valuation.trade import ACCEPT_MARGIN, net_needed, new_player_extra
 
 
 MAX_PICKS = 2  # most picks the finder adds to one trade
@@ -74,6 +74,7 @@ class PickPackage:
     picks: tuple[PickInputs, ...]
     gain: float  # what they're worth to the team getting them
     cost: float  # what they're worth to the team giving them up
+    best: float  # what the best one is worth to the team getting them
 
 
 def pick_packages(
@@ -85,8 +86,8 @@ def pick_packages(
         for picks in combinations([p for p in giver_picks if p.tradable], size):
             if stepien_problem(giver.abbreviation, league_picks, list(picks), []):
                 continue
-            gain = sum(pick_value(p, getter) for p in picks)
-            packages.append(PickPackage(picks, gain, sum(pick_value(p, giver) for p in picks)))
+            gains = [pick_value(p, getter) for p in picks]
+            packages.append(PickPackage(picks, sum(gains), sum(pick_value(p, giver) for p in picks), max(gains)))
     return sorted(packages, key=lambda package: package.gain)
 
 
@@ -110,12 +111,23 @@ def find_trades(
         for get in get_options:
             their_net = sum(theirs[p.nba_player_id] for p in send) - sum(theirs[p.nba_player_id] for p in get)
             your_net = sum(mine[p.nba_player_id] for p in get) - sum(mine[p.nba_player_id] for p in send)
+            best_given = max(theirs[p.nba_player_id] for p in get)
+            best_received = max(theirs[p.nba_player_id] for p in send)
+            extra = sum(new_player_extra(p) for p in get)
+            needed = net_needed(best_given, best_received) + extra
             i_add: tuple[PickInputs, ...] = ()
             they_add: tuple[PickInputs, ...] = ()
 
-            if their_net < ACCEPT_MARGIN:  # the same rule judge_side() uses
+            if their_net < needed:  # the same rule judge_side() uses
                 # Not enough for them: add my smallest package that gets them to yes.
-                package = next((p for p in my_packages if their_net + p.gain >= ACCEPT_MARGIN), None)
+                package = next(
+                    (
+                        p
+                        for p in my_packages
+                        if their_net + p.gain >= net_needed(best_given, max(best_received, p.best)) + extra
+                    ),
+                    None,
+                )
                 if package is None:
                     continue
                 i_add, your_net, their_net = package.picks, your_net - package.cost, their_net + package.gain
@@ -125,7 +137,7 @@ def find_trades(
                     (
                         p
                         for p in their_packages
-                        if your_net + p.gain >= ACCEPT_MARGIN and their_net - p.cost >= ACCEPT_MARGIN
+                        if your_net + p.gain >= ACCEPT_MARGIN and their_net - p.cost >= needed
                     ),
                     None,
                 )

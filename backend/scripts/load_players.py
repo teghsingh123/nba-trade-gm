@@ -6,6 +6,7 @@ Run load_teams first: every player points at a team.
 """
 
 import json
+import re
 import sys
 import time
 from datetime import date, datetime
@@ -71,6 +72,17 @@ def parse_birth_date(text: str) -> date | None:
         return datetime.strptime(text, fmt).date()
 
 
+def parse_joined_on(text: str | None) -> date | None:
+    """When a team signed or traded for a player, or None if it drafted him.
+
+    'Traded from DEN on 08/20/26' -> date(2026, 8, 20)
+    'Signed on 07/06/26'          -> date(2026, 7, 6)
+    '#5 Pick in 2024 Draft'       -> None (and the same if a rookie's draft rights were traded)
+    """
+    match = re.match(r"(?:Signed|Traded from \w+|Awarded on Waivers) on (\d\d/\d\d/\d\d)$", (text or "").strip())
+    return datetime.strptime(match[1], "%m/%d/%y").date() if match else None
+
+
 def main() -> None:
     rows = fetch_rosters(refresh="--refresh" in sys.argv)
 
@@ -83,6 +95,7 @@ def main() -> None:
                 name=r["PLAYER"],
                 birth_date=parse_birth_date(r["BIRTH_DATE"]),
                 position=(r["POSITION"] or "").strip() or "unknown",
+                joined_on=parse_joined_on(r["HOW_ACQUIRED"]),
             )
 
             session.merge(player)
