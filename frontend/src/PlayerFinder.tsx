@@ -33,7 +33,8 @@ export default function PlayerFinder({ myTeam, onTrade }: Props) {
     function search(e: FormEvent) {
         e.preventDefault() // a form normally reloads the page; we don't want that
 
-        const filters: PlayerFilters = { save_id: saveId }
+        const filters: PlayerFilters = {}
+        if (saveId !== null) filters.save_id = saveId
         if (name.trim()) filters.name = name.trim()
         if (position) filters.position = position
         if (maxAge) filters.max_age = Number(maxAge)

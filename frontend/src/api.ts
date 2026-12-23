@@ -38,7 +38,7 @@ export type FoundPlayer = RosterPlayer & { team: string }
 
 // `?` after a name means the field can be left out: only send the filters in use.
 export type PlayerFilters = {
-  save_id: string
+  save_id?: string
   name?: string
   position?: string
   max_age?: number
@@ -72,7 +72,7 @@ export type FinderRequest = {
   max_players: number
   keep: number[] // your players the finder must not offer
   use_picks: boolean // may draft picks be added to even out a trade?
-  save_id: string
+  save_id: string | null // null = the real rosters
 }
 
 export type IdeaPlayer = {
@@ -103,7 +103,8 @@ export type TradeRequest = {
   team_b_sends: number[]
   team_a_picks: number[] // pick_ids
   team_b_picks: number[]
-  save_id: string // if they accept, the trade is stored in this save
+  save_id: string | null // null = the real rosters
+  complete: boolean // false = just ask their GM; true = make the trade, stored in the save
 }
 
 export type PlayerValue = {
@@ -125,7 +126,7 @@ export type TradeResult = {
   gm_message: string
   gm_source: "ai" | "fallback"
   counter: Counteroffer | null // null = they said yes, or no small change would fix it
-  saved: boolean // true = they accepted, and the trade is now in your save
+  saved: boolean // true = the trade was completed, and is now in your save
 }
 
 // The whole trade they'd accept instead, not just the changes.
@@ -177,14 +178,19 @@ export function getTeams(): Promise<Team[]> {
   return request<Team[]>("/teams")
 }
 
+/** "?save_id=...", or nothing for the real rosters. */
+function saveQuery(saveId: string | null): string {
+  return saveId === null ? "" : `?save_id=${saveId}`
+}
+
 /** One team's players, in this save. */
-export function getRoster(abbreviation: string, saveId: string): Promise<RosterPlayer[]> {
-  return request<RosterPlayer[]>(`/teams/${abbreviation}/roster?save_id=${saveId}`)
+export function getRoster(abbreviation: string, saveId: string | null): Promise<RosterPlayer[]> {
+  return request<RosterPlayer[]>(`/teams/${abbreviation}/roster${saveQuery(saveId)}`)
 }
 
 /** The future draft picks one team owns in this save, soonest first. */
-export function getPicks(abbreviation: string, saveId: string): Promise<DraftPick[]> {
-  return request<DraftPick[]>(`/teams/${abbreviation}/picks?save_id=${saveId}`)
+export function getPicks(abbreviation: string, saveId: string | null): Promise<DraftPick[]> {
+  return request<DraftPick[]>(`/teams/${abbreviation}/picks${saveQuery(saveId)}`)
 }
 
 /** Players on any team that match every filter, highest salary first. */

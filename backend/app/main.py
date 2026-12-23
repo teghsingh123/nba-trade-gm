@@ -350,6 +350,8 @@ def create_trade_request(
     today = date.today()
 
     save = check_save(session, trade.save_id)
+    if trade.complete and save is None:
+        raise HTTPException(status_code=400, detail="Only a trade in a save can be completed")
     players, teams = load_league(session, today, trade.save_id)
     set_roster_fit(players, teams)
     picks = load_league_picks(session, players, teams, trade.save_id)
@@ -456,10 +458,12 @@ def create_trade_request(
         offer = Offer(a_sends, b_sends, a_picks, b_picks)
         counter = find_counter(team_a, roster_a, team_b, offer, league_picks, free_picks_a, today)
 
-    ai_allowed = may_use_ai(session, request, today)
+    # Completing a trade they already said yes to needs no new speech, so don't pay for one.
+    ai_allowed = not trade.complete and may_use_ai(session, request, today)
     reply = gm_reply(team_b, verdict_b, a_sends + b_sends, today, counter, ai_allowed)
 
-    saved = save is not None and verdict_b.accepts
+    # Their GM is asked again here: the browser saying "they accepted" isn't proof.
+    saved = trade.complete and save is not None and verdict_b.accepts
     if saved:
         record_trade(session, save.save_id, a_id, b_id, a_sends + a_picks, b_sends + b_picks)
 

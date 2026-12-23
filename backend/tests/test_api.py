@@ -446,14 +446,14 @@ def saved_assets(save_id: str) -> list[TradeAsset]:
         return list(session.scalars(query))
 
 
-def test_only_an_accepted_trade_is_stored(client, chi_save):
-    # MEM wants more for taking Williams, so nothing is stored...
-    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save}
+def test_only_a_completed_and_accepted_trade_is_stored(client, chi_save):
+    # MEM wants more for taking Williams, so nothing is stored, even when we ask to complete it...
+    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save, "complete": True}
     declined = client.post("/trades", json=offer).json()
     assert declined["saved"] is False
     assert saved_assets(chi_save) == []
 
-    # ...until CHI offers what they asked for.
+    # ...until CHI offers what they asked for...
     counter = declined["counter"]
     players_a = [p["nba_player_id"] for p in counter["team_a_sends"]]
     players_b = [p["nba_player_id"] for p in counter["team_b_sends"]]
@@ -461,7 +461,13 @@ def test_only_an_accepted_trade_is_stored(client, chi_save):
     picks_b = [p["pick_id"] for p in counter["team_b_picks"]]
     better = trade("CHI", players_a, "MEM", players_b)
     better |= {"team_a_picks": picks_a, "team_b_picks": picks_b, "save_id": chi_save}
-    assert client.post("/trades", json=better).json()["saved"] is True
+    proposed = client.post("/trades", json=better).json()
+    assert proposed["team_b"]["accepts"] is True
+    assert proposed["saved"] is False
+    assert saved_assets(chi_save) == []  # only asking changes nothing
+
+    # ...and completes the trade.
+    assert client.post("/trades", json=better | {"complete": True}).json()["saved"] is True
 
     with SessionLocal() as session:
         ids = {t.abbreviation: t.nba_team_id for t in session.scalars(select(Team))}
@@ -473,6 +479,21 @@ def test_only_an_accepted_trade_is_stored(client, chi_save):
         | {(None, p, *to_mem) for p in picks_a}
         | {(None, p, *to_chi) for p in picks_b}
     )
+
+
+def test_completing_a_trade_without_a_save_is_400(client):
+    response = client.post("/trades", json=trade("GSW", [CURRY], "MEM", []) | {"complete": True})
+    assert response.status_code == 400
+    assert "save" in response.json()["detail"]
+
+
+def test_completing_a_trade_never_uses_an_ai_call(client, chi_save, monkeypatch):
+    def not_allowed(*args):
+        raise AssertionError("completing a trade asked for an AI call")
+
+    monkeypatch.setattr("app.main.may_use_ai", not_allowed)
+    offer = trade("CHI", [WILLIAMS], "MEM", []) | {"save_id": chi_save, "complete": True}
+    assert client.post("/trades", json=offer).json()["gm_source"] == "fallback"
 
 
 def test_trade_as_another_team_than_the_save_is_400(client, chi_save):

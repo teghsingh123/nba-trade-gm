@@ -1,5 +1,6 @@
 // Propose Trade: pick the other team, tick the players and draft picks each side sends, and send
-// it. Their GM accepts or declines and says why.
+// it. Their GM accepts or declines and says why. Proposing changes nothing: in a league, a yes
+// brings up a "Complete trade" button, and only that moves the players.
 //
 //  Trade with: [Utah Jazz v]
 //
@@ -11,7 +12,7 @@
 //  [Propose trade]
 //
 //  Utah Jazz: "We'll pass. ... If you add the GSW 2029 first-round pick, we have a deal."
-//  Their counteroffer: ...   [Accept counteroffer] [Edit it first]
+//  Their counteroffer: ...   [Accept and complete trade] [Edit it first]
 
 import { useState } from "react"
 import { ApiError, proposeTrade, type Counteroffer, type RosterPlayer, type Team, type TradeResult, type TeamVerdict } from "./api"
@@ -45,6 +46,7 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
     const [result, setResult] = useState<TradeResult | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [sending, setSending] = useState(false)
+    const [done, setDone] = useState<TradeResult | null>(null) // the trade just completed
 
     const otherTeam = otherTeams.find((t) => t.abbreviation === otherAbbr)!
 
@@ -54,17 +56,34 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setOtherAbbr(abbr)
         setTheirSends([])
         setTheirPicks([])
+        clearAnswer()
+    }
+
+    // Any change to the trade makes the old answer wrong, so clear it.
+    function clearAnswer() {
         setResult(null)
         setError(null)
+        setDone(null)
+    }
+
+    /** Wraps a state setter so that ticking a box also clears the old answer. */
+    function changing(setIds: (ids: number[]) => void) {
+        return (ids: number[]) => {
+            setIds(ids)
+            clearAnswer()
+        }
     }
 
     // Sends exactly the trade it's given, not the state: after setMySends(...) the state
     // variable still holds the OLD value until React redraws, so "set, then send" would
     // send the old trade.
-    function send(trade: Offer) {
+    //
+    // complete = false only asks their GM; true makes the trade.
+    function send(trade: Offer, complete: boolean) {
         setSending(true)
         setError(null)
-        setResult(null)
+        setDone(null)
+        if (!complete) setResult(null) // when completing, keep their answer up until it's done
         proposeTrade({
             team_a: myTeam.abbreviation,
             team_a_sends: trade.mySends,
@@ -73,14 +92,17 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
             team_a_picks: trade.myPicks,
             team_b_picks: trade.theirPicks,
             save_id: saveId,
+            complete,
         })
             .then((answer) => {
                 if (answer.saved) {
                     // Everyone has moved: untick them and load both rosters again.
                     fillIn({ mySends: [], theirSends: [], myPicks: [], theirPicks: [] })
                     onTradeSaved()
+                    setDone(answer)
+                } else {
+                    setResult(answer)
                 }
-                setResult(answer)
             })
             // An ApiError is a problem the API explained ("X is not on UTA").
             // Anything else means the API couldn't be reached at all.
@@ -94,13 +116,14 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
         setTheirSends(trade.theirSends)
         setMyPicks(trade.myPicks)
         setTheirPicks(trade.theirPicks)
-        setResult(null)
+        clearAnswer()
     }
 
     const nothingPicked = [mySends, theirSends, myPicks, theirPicks].every((ids) => ids.length === 0)
 
     return (
-        <>
+        // disabled while waiting, so the answer always matches the ticked boxes
+        <fieldset disabled={sending} style={{ border: "none", padding: 0, margin: 0 }}>
             <p>
                 Trade with:{" "}
                 <select value={otherAbbr} onChange={(e) => changeTeam(e.target.value)}>
@@ -117,14 +140,14 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
                     <tr>
                         <td style={{ border: "none", verticalAlign: "top", paddingLeft: 0 }}>
                             <h3>You send ({myTeam.nickname})</h3>
-                            <PlayerList team={myTeam.abbreviation} picked={mySends} onChange={setMySends} />
-                            <DraftPickList team={myTeam.abbreviation} picked={myPicks} onChange={setMyPicks} />
+                            <PlayerList team={myTeam.abbreviation} picked={mySends} onChange={changing(setMySends)} />
+                            <DraftPickList team={myTeam.abbreviation} picked={myPicks} onChange={changing(setMyPicks)} />
                         </td>
                         <td style={{ border: "none", verticalAlign: "top" }}>
                             <h3>They send ({otherTeam.nickname})</h3>
                             {/* key: a new team gets a fresh list */}
-                            <PlayerList key={otherAbbr} team={otherAbbr} picked={theirSends} onChange={setTheirSends} />
-                            <DraftPickList team={otherAbbr} picked={theirPicks} onChange={setTheirPicks} />
+                            <PlayerList key={otherAbbr} team={otherAbbr} picked={theirSends} onChange={changing(setTheirSends)} />
+                            <DraftPickList team={otherAbbr} picked={theirPicks} onChange={changing(setTheirPicks)} />
                         </td>
                     </tr>
                 </tbody>
@@ -132,29 +155,32 @@ export default function ProposeTrade({ myTeam, teams, start }: Props) {
 
             <p>
                 <small>Teams can only take back about as much salary as they send, unless they have cap room.
-                    If their GM accepts, the trade is final.</small>
+                    {saveId === null
+                        ? " You're testing trades, so nothing is saved."
+                        : " Proposing only asks their GM. Nobody moves until you complete the trade."}</small>
             </p>
 
             <p>
-                <button onClick={() => send({ mySends, theirSends, myPicks, theirPicks })} disabled={sending || nothingPicked}>
-                    {sending ? "Waiting for their GM..." : "Propose trade"}
+                <button onClick={() => send({ mySends, theirSends, myPicks, theirPicks }, false)} disabled={sending || nothingPicked}>
+                    {sending && !result ? "Waiting for their GM..." : "Propose trade"}
                 </button>
             </p>
 
             {error && <p className="bad">{error}</p>}
+            {done && <TradeDone result={done} />}
             {result && (
                 <TradeAnswer
                     result={result}
                     myTeam={myTeam}
                     otherTeam={otherTeam}
-                    onAcceptCounter={(trade) => {
-                        fillIn(trade)
-                        send(trade)
-                    }}
+                    canComplete={saveId !== null}
+                    completing={sending}
+                    onComplete={() => send({ mySends, theirSends, myPicks, theirPicks }, true)}
+                    onAcceptCounter={(trade) => send(trade, true)}
                     onEditCounter={fillIn}
                 />
             )}
-        </>
+        </fieldset>
     )
 }
 
@@ -262,19 +288,30 @@ type TradeAnswerProps = {
     result: TradeResult
     myTeam: Team
     otherTeam: Team
+    canComplete: boolean // only in a league; there's nothing to complete when testing
+    completing: boolean
+    onComplete: () => void
     onAcceptCounter: (trade: Offer) => void
     onEditCounter: (trade: Offer) => void
 }
 
 /** Their GM's answer, then what each side's value model thinks of the deal. */
-function TradeAnswer({ result, myTeam, otherTeam, onAcceptCounter, onEditCounter }: TradeAnswerProps) {
+function TradeAnswer({
+    result,
+    myTeam,
+    otherTeam,
+    canComplete,
+    completing,
+    onComplete,
+    onAcceptCounter,
+    onEditCounter,
+}: TradeAnswerProps) {
     const accepted = result.team_b.accepts
 
     return (
         <>
             <hr />
-            <h2 className={accepted ? "good" : "bad"}>{accepted ? "Trade accepted" : "Trade declined"}</h2>
-            {result.saved && <p>The trade is done. Both rosters are updated.</p>}
+            <h2 className={accepted ? "good" : "bad"}>{accepted ? "They accept" : "They decline"}</h2>
             <p>
                 <b>
                     {otherTeam.city} {otherTeam.nickname} GM:
@@ -287,8 +324,15 @@ function TradeAnswer({ result, myTeam, otherTeam, onAcceptCounter, onEditCounter
                 </p>
             )}
 
+            {accepted && canComplete && (
+                <p>
+                    <button onClick={onComplete}>{completing ? "Completing..." : "Complete trade"}</button> This can't be
+                    undone. To walk away, just change the trade or leave this page.
+                </p>
+            )}
+
             {result.counter && (
-                <CounterBox counter={result.counter} onAccept={onAcceptCounter} onEdit={onEditCounter} />
+                <CounterBox counter={result.counter} canComplete={canComplete} onAccept={onAcceptCounter} onEdit={onEditCounter} />
             )}
 
             <h3>How each front office values your offer</h3>
@@ -310,13 +354,32 @@ function TradeAnswer({ result, myTeam, otherTeam, onAcceptCounter, onEditCounter
     )
 }
 
+/** What moved, right after completing a trade. */
+function TradeDone({ result }: { result: TradeResult }) {
+    const names = (assets: { name: string }[]) => assets.map((a) => a.name).join(", ") || "nothing"
+    return (
+        <>
+            <hr />
+            <h2 className="good">Trade completed</h2>
+            <p>
+                <b>You sent:</b> {names(result.team_a.gives)}
+                <br />
+                <b>You got:</b> {names(result.team_a.gets)}
+            </p>
+            <p>Both rosters and draft picks are updated.</p>
+        </>
+    )
+}
+
 /** The trade they'd say yes to instead. */
 function CounterBox({
     counter,
+    canComplete,
     onAccept,
     onEdit,
 }: {
     counter: Counteroffer
+    canComplete: boolean
     onAccept: (trade: Offer) => void
     onEdit: (trade: Offer) => void
 }) {
@@ -339,8 +402,8 @@ function CounterBox({
                 <span className={counter.team_a_net >= 0 ? "good" : "bad"}>{formatValue(counter.team_a_net)}</span>
             </p>
             <p>
-                <button onClick={() => onAccept(trade)}>Accept counteroffer</button>{" "}
-                <button onClick={() => onEdit(trade)}>Edit it first</button>
+                {canComplete && <button onClick={() => onAccept(trade)}>Accept and complete trade</button>}{" "}
+                <button onClick={() => onEdit(trade)}>{canComplete ? "Edit it first" : "Fill in this trade"}</button>
             </p>
         </>
     )

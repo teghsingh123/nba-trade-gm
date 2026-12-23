@@ -5,10 +5,12 @@
 import { createContext, useContext } from "react"
 
 export type OpenSave = {
-    saveId: string
-    tradesMade: number // goes up after each accepted trade, which makes the rosters load again
+    saveId: string | null // null = testing trades: the real rosters, and nothing is saved
+    tradesMade: number // goes up after each completed trade, which makes the rosters load again
     onTradeSaved: () => void
 }
+
+export const NO_SAVE: OpenSave = { saveId: null, tradesMade: 0, onTradeSaved: () => {} }
 
 export const SaveContext = createContext<OpenSave | null>(null)
 

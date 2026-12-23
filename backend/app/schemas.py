@@ -104,7 +104,8 @@ class TradeRequest(BaseModel):
     team_b_sends: list[int]
     team_a_picks: list[int] = []  # pick_ids
     team_b_picks: list[int] = []
-    save_id: uuid.UUID | None = None  # your save: if they accept, the trade is stored in it
+    save_id: uuid.UUID | None = None  # your save: its rosters are used instead of the real ones
+    complete: bool = False  # False = just ask their GM. True = make the trade, if they still accept
 
 
 class PlayerValueOut(BaseModel):
@@ -137,7 +138,7 @@ class TradeResult(BaseModel):
     gm_message: str
     gm_source: Literal["ai", "fallback"]
     counter: CounterOut | None  # None = they said yes, or no small change would fix it
-    saved: bool  # True = they accepted and the trade is now in your save
+    saved: bool  # True = the trade was completed and is now in your save
 
 
 class SaveRequest(BaseModel):
