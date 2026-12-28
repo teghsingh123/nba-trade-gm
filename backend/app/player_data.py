@@ -13,6 +13,7 @@ from app.models import Contract, DraftPick, Injury, PickTerms, Player, PlayerSea
 from app.valuation.aging import FLOOR_SKILL, age_in_season, project_skill
 from app.valuation.availability import availability_by_season, durability, expected_games_share
 from app.valuation.contract_signal import (
+    average_salary,
     is_big_contract,
     just_extended,
     on_rookie_deal,
@@ -50,7 +51,11 @@ def season_line(s: PlayerSeasonStats) -> SeasonLine:
 
 
 def just_joined(
-    joined_on: date | None, draft_year: int | None, draft_pick: int | None, salaries: dict[int, int]
+    joined_on: date | None,
+    draft_year: int | None,
+    draft_pick: int | None,
+    salaries: dict[int, int],
+    new_deal: str | None = None,
 ) -> bool:
     """Did his team commit to him since the summer?
 
@@ -58,7 +63,7 @@ def just_joined(
     """
     if draft_year == CURRENT_SEASON and draft_pick is not None:
         return True
-    is_new = joined_on is not None and joined_on >= SUMMER_START
+    is_new = new_deal is not None or (joined_on is not None and joined_on >= SUMMER_START)
     return is_big_contract(salaries) and (is_new or just_extended(draft_year, draft_pick, salaries))
 
 
@@ -95,15 +100,16 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
         stats_skill = skill_rating(lines[p.nba_player_id], *starting_guess(p.draft_year, p.draft_pick), age)
         role = minutes_share(lines[p.nba_player_id], *starting_role(p.draft_year, p.draft_pick))
         # Only signed players get a banned_until from the day they joined (see load_players.py).
-        just_signed = p.banned_until is not None and p.joined_on is not None and p.joined_on >= SUMMER_START
+        signed_here = p.banned_until is not None and p.joined_on is not None and p.joined_on >= SUMMER_START
+        rookie_extension = just_extended(p.draft_year, p.draft_pick, salaries[p.nba_player_id])
         skill = skill_with_contract(
             stats_skill,
             salaries[p.nba_player_id],
             role,
             on_rookie_deal(p.draft_year),
-            just_signed,
+            signed_here or p.new_deal == "re-signed",
             second_round_veteran(p.draft_year, p.draft_pick),
-            just_extended(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
+            rookie_extension or p.new_deal == "extended",
         )
         skills = project_skill(skill, age, SEASONS)
         availability = [h * g for h, g in zip(healthy, games_share)]
@@ -125,8 +131,9 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             restricted=will_be_restricted(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
             position=p.position,
             durability=durability(lines[p.nba_player_id], season_games),
-            just_joined=just_joined(p.joined_on, p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
+            just_joined=just_joined(p.joined_on, p.draft_year, p.draft_pick, salaries[p.nba_player_id], p.new_deal),
             injury=injury,
+            matching_salary=average_salary(salaries[p.nba_player_id]) if rookie_extension else None,
             # Dates that have passed don't matter anymore.
             banned_until=p.banned_until if p.banned_until and p.banned_until > today else None,
             alone_until=p.alone_until if p.alone_until and p.alone_until > today else None,

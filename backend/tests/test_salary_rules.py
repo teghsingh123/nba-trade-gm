@@ -96,6 +96,18 @@ def test_both_teams_are_checked():
     assert len(problems) == 1  # the team taking $40M for $10M; the other one saves money
 
 
+def test_a_new_rookie_extension_counts_as_its_average_for_the_team_getting_him():
+    """Brandin Podziemski: $5.7M now, $19.3M on average."""
+    [podziemski] = players(5.7 * M)
+    podziemski = replace(podziemski, name="Podziemski", matching_salary=int(19.3 * M))
+    over = team(FIRST_APRON + 5 * M)
+    problem = salary_problem(over, players(10 * M), [podziemski])
+    assert "Podziemski counts as $19.3M" in problem
+    assert salary_problem(over, players(19.3 * M), [podziemski]) is None
+    assert salary_problem(over, [podziemski], players(10 * M)) is not None  # sending him, he's still $5.7M
+    assert salary_problem(over, [podziemski], players(5.7 * M)) is None
+
+
 # --- players who have to wait ---------------------------------------------------
 
 NEXT_YEAR = date(2027, 2, 10)

@@ -8,20 +8,22 @@ import unicodedata
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import data_updates
 from app.config import settings
 from app.db import SessionLocal
 from app.models import Injury, Player, PlayerSeasonStats, Save, Team
 from app.player_data import load_players
 from app.schemas import (
     CounterOut,
+    DataStatusOut,
     FinderRequest,
     FinderResult,
     FreeAgentOut,
@@ -99,6 +101,22 @@ def check_save(session: Session, save_id: uuid.UUID | None) -> Save | None:
 def health() -> dict:
     """Is the server up? (Hosting platforms call this to check.)"""
     return {"status": "ok"}
+
+
+@app.get("/data", response_model=DataStatusOut)
+def data_status(session: Session = Depends(get_session)):
+    """When the rosters, contracts and injuries were last updated."""
+    return data_updates.get_status(session, datetime.now().astimezone())
+
+
+@app.post("/data/update", response_model=DataStatusOut, status_code=202)
+def update_data(background: BackgroundTasks, session: Session = Depends(get_session)):
+    """Start updating the data. It answers right away: ask GET /data when it's done."""
+    now = datetime.now().astimezone()
+    if not data_updates.start(session, now):
+        raise HTTPException(status_code=429, detail="The data was updated less than an hour ago. Try again later.")
+    background.add_task(data_updates.run_update)
+    return data_updates.get_status(session, now)
 
 
 @app.get("/teams", response_model=list[TeamOut])

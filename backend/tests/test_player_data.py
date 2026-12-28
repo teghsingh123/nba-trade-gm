@@ -31,6 +31,13 @@ def test_a_big_extension_counts():
     assert just_joined(None, 2023, 19, {2026: 6 * M, 2027: 19 * M, 2028: 21 * M})
 
 
+def test_a_big_new_deal_with_his_old_team_counts():
+    """Coby White: traded to Charlotte in February, then signed again in July."""
+    assert just_joined(LAST_SEASON, 2019, 7, BIG, new_deal="re-signed")
+    assert just_joined(None, 2020, 28, BIG, new_deal="extended")
+    assert not just_joined(LAST_SEASON, 2019, 7, SMALL, new_deal="re-signed")
+
+
 def test_this_years_draft_picks_count_whatever_they_are_paid():
     assert just_joined(None, 2026, 8, SMALL)
 

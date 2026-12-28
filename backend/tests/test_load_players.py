@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from scripts.load_players import months_later, parse_joined_on, trade_dates
+from scripts.load_players import months_later, parse_joined_on, read_new_deals, trade_dates
 
 
 @pytest.mark.parametrize(
@@ -42,3 +42,10 @@ def test_trade_dates(text, banned_until, alone_until):
 def test_months_later_stops_at_the_end_of_a_short_month():
     assert months_later(date(2026, 11, 30), 3) == date(2027, 2, 28)
     assert months_later(date(2026, 9, 15), 3) == date(2026, 12, 15)
+
+
+def test_new_deals_file():
+    deals = read_new_deals()
+    assert deals["Coby White"] == ("re-signed", date(2027, 1, 15))
+    assert deals["Kawhi Leonard"] == ("extended", None)  # he can be traded now
+    assert {deal for deal, _ in deals.values()} == {"re-signed", "extended"}

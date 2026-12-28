@@ -7,7 +7,7 @@ Each class is one JSON object. FastAPI uses them to:
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -199,6 +199,13 @@ class SaveRequest(BaseModel):
     """Start a new save as this team."""
 
     team: str  # abbreviation, "MEM"
+
+
+class DataStatusOut(BaseModel):
+    updated_at: datetime | None  # null = never
+    updating: bool  # one is running now
+    failed: bool  # the latest try didn't work, so the data is from updated_at
+    can_update: bool  # false = someone just did
 
 
 class SaveOut(BaseModel):

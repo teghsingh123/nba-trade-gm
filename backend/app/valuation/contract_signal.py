@@ -57,7 +57,7 @@ SECOND_ROUND_TRUST = 0.5
 # our stats alone their deals were already worth about $0 on average, so this only
 # matters for the odd one out.
 JUST_SIGNED_TRUST = 0.75
-# A player who just signed a rookie extension: both sides agreed on that price months ago. It
+# A player who just signed an extension: both sides agreed on that price months ago. It
 # counts less than a free agent's, because only his own team could make an offer. Without this,
 # Brandin Podziemski ($110M over 5 years) had more trade value than Anthony Davis. Judgment.
 JUST_EXTENDED_TRUST = 0.5
@@ -126,6 +126,11 @@ def just_extended(draft_year: int | None, draft_pick: int | None, salaries: dict
     return last_rookie_season == CURRENT_SEASON and max(salaries) > last_rookie_season
 
 
+def average_salary(salaries: dict[int, int]) -> int:
+    """His average pay over every season he's signed for. Podziemski, $5.7M now -> $19.3M"""
+    return round(sum(salaries.values()) / len(salaries))
+
+
 def limited_role(minutes_share: float) -> float:
     """1.0 = 22 minutes a game or fewer, 0.0 = 30 or more. Looks at minutes, not at who starts."""
     minutes = minutes_share * STARTER_MINUTES
@@ -160,13 +165,14 @@ def skill_with_contract(
     if paid_like < skill:
         if best_salary >= NEAR_MAX_SALARY:
             return skill
-        if extended:
-            return skill - JUST_EXTENDED_TRUST * (skill - paid_like)
         if rookie_deal and not second_rounder:
-            return skill
-        trust = (SECOND_ROUND_TRUST if rookie_deal else LOW_PAY_TRUST) * limited_role(minutes_share)
+            trust = 0.0  # the league set his pay, not what teams think of him
+        else:
+            trust = (SECOND_ROUND_TRUST if rookie_deal else LOW_PAY_TRUST) * limited_role(minutes_share)
         if just_signed:
             trust = max(trust, JUST_SIGNED_TRUST)
+        if extended:
+            trust = max(trust, JUST_EXTENDED_TRUST)
         return skill - trust * (skill - paid_like)
     trust = min(TRUST_PER_EXTRA_SEASON * (len(salaries) - 1), MAX_TRUST)
     return skill + trust * (paid_like - skill)

@@ -27,4 +27,5 @@ class PlayerInputs:
     options: dict[int, ContractOption] = field(default_factory=dict)  # {season: who decides if it happens}
     injury: CurrentInjury | None = None  # already counted in skills and availability
     banned_until: date | None = None  # just signed, so he can't be traded yet (None = he can)
+    matching_salary: int | None = None  # what he counts as for the team getting him, if not his salary (salary_rules.py)
     alone_until: date | None = None  # just traded for, so his salary can't be combined yet (None = it can)

@@ -56,3 +56,14 @@ export function tradeText(idea: TradeIdea, myAbbr: string): string {
 export function tradesText(ideas: TradeIdea[], myAbbr: string): string {
     return ideas.map((idea, i) => `${i + 1}. ${tradeText(idea, myAbbr)}`).join("\n\n")
 }
+
+/** A moment in the visitor's own time zone: "2026-12-28T01:09:00Z" -> "Dec 27, 5:09 PM" in California. */
+export function formatTime(moment: string, timeZone?: string): string {
+    return new Date(moment).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone,
+    })
+}

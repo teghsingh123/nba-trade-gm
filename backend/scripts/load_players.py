@@ -23,9 +23,9 @@ SEASON = "2026-27"
 CACHE_FILE = REPO_ROOT / "data" / "raw" / f"rosters_{SEASON}.json"
 SECONDS_BETWEEN_REQUESTS = 1.0
 
-# Players who signed an extension too big to be traded right away. By hand: the rosters
-# don't say who signed one, or when.
-BANS_CSV = REPO_ROOT / "data" / "trade_bans.csv"
+# Players who signed again with the team they were already on. By hand: the rosters still show
+# how he first got there. Coby White re-signed in July, but his row says "Traded from CHI".
+NEW_DEALS_CSV = REPO_ROOT / "data" / "new_deals.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -105,8 +105,8 @@ def trade_dates(how_acquired: str | None) -> tuple[date | None, date | None]:
     can't be added to a teammate's to match a bigger one. (A trade between December 11 and 16
     only counts until February 10, so he can be combined before the deadline.)
 
-    Left out: some players who re-signed for a big raise wait until January 15, and a player
-    taken into cap room can be combined at once. The data doesn't say who they are.
+    Players who re-signed or extended can have other dates: see data/new_deals.csv.
+    Left out: a player taken into cap room can be combined at once. The data doesn't say who.
     Source: hoopsrumors.com, "Special Trade Eligibility Dates For 2026/27".
 
     Examples:
@@ -127,22 +127,29 @@ def trade_dates(how_acquired: str | None) -> tuple[date | None, date | None]:
     return max(months_later(day, 3), date(season_start, 12, 15)), None
 
 
-def read_bans() -> dict[str, date]:
-    """{player: first day he can be traded}, from data/trade_bans.csv."""
-    with BANS_CSV.open(encoding="utf-8", newline="") as f:
-        return {row["player"]: date.fromisoformat(row["until"]) for row in csv.DictReader(f)}
+def read_new_deals() -> dict[str, tuple[str, date | None]]:
+    """{player: ("re-signed" or "extended", first day he can be traded)}, from data/new_deals.csv.
+
+    The date is None when he can already be traded.
+    """
+    with NEW_DEALS_CSV.open(encoding="utf-8", newline="") as f:
+        return {
+            row["player"]: (row["deal"], date.fromisoformat(row["until"]) if row["until"] else None)
+            for row in csv.DictReader(f)
+        }
 
 
 def main() -> None:
     rows = fetch_rosters(refresh="--refresh" in sys.argv)
-    bans = read_bans()
-    unknown = set(bans) - {r["PLAYER"] for r in rows}
+    new_deals = read_new_deals()
+    unknown = set(new_deals) - {r["PLAYER"] for r in rows}
     if unknown:
-        raise SystemExit(f"Not on any roster, check the spelling in {BANS_CSV.name}: {', '.join(sorted(unknown))}")
+        raise SystemExit(f"Not on any roster, check the spelling in {NEW_DEALS_CSV.name}: {', '.join(sorted(unknown))}")
 
     with SessionLocal() as session:
         for r in rows:
             banned_until, alone_until = trade_dates(r["HOW_ACQUIRED"])
+            new_deal, deal_ban = new_deals.get(r["PLAYER"], (None, None))
 
             player = Player(
                 nba_player_id=r["PLAYER_ID"],
@@ -151,7 +158,8 @@ def main() -> None:
                 birth_date=parse_birth_date(r["BIRTH_DATE"]),
                 position=(r["POSITION"] or "").strip() or "unknown",
                 joined_on=parse_joined_on(r["HOW_ACQUIRED"]),
-                banned_until=bans.get(r["PLAYER"], banned_until),
+                new_deal=new_deal,
+                banned_until=deal_ban or banned_until,
                 alone_until=alone_until,
             )
 

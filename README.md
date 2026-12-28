@@ -119,7 +119,7 @@ Things it gets wrong or leaves out:
   rated partly by his salary, which helps defenders but also flatters some
   overpaid players. Cheap veterans who play under 30 minutes are marked down,
   because teams don't pay star prices for them. So are free agents who signed since the summer
-  (everyone could have had them at that price) and, by less, players who just signed a rookie extension
+  (everyone could have had them at that price) and, by less, players who just signed an extension
   and second-round picks from their third season on.
 - **Positions are only guard, forward and center.** A player is worth less to a team
   that's already deep at his position, but the model can't tell a point guard from a
@@ -169,9 +169,11 @@ Things it gets wrong or leaves out:
   rules (`backend/app/valuation/salary_rules.py`), but not minimum-salary
   exceptions, saved trade exceptions, hard caps or roster limits.
 - **Trade dates:** players who just signed can't be traded yet, and players just traded for can't have their
-  salary combined yet. Extensions are added by hand in `data/trade_bans.csv`, from
-  [Hoops Rumors](https://www.hoopsrumors.com/2026/11/special-trade-eligibility-dates-for-2026-27.html).
-  Players who re-signed for a big raise and have to wait until January 15 aren't covered.
+  salary combined yet. Players who re-signed or extended with their own team since the summer are
+  added by hand in `data/new_deals.csv`, from Hoops Rumors' trackers and its lists of
+  [trade dates](https://www.hoopsrumors.com/2026/11/special-trade-eligibility-dates-for-2026-27.html).
+- **New rookie extensions are hard to trade.** Until one starts, the player counts as his small salary
+  for the team sending him, but as the average of the whole deal for the team getting him.
 - **Injury after-effects are judgment**, guided by studies of NBA players
   (`backend/app/valuation/injury_severity.py`). Only current injuries count: a player
   already back from a torn Achilles is judged by his stats. Severity is read from the

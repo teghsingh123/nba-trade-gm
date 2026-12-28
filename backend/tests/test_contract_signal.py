@@ -3,6 +3,7 @@
 import pytest
 
 from app.valuation.contract_signal import (
+    average_salary,
     just_extended,
     on_rookie_deal,
     second_round_veteran,
@@ -101,6 +102,10 @@ def test_who_just_signed_a_rookie_extension():
     assert not just_extended(2023, 45, signed)  # second-rounders have other contracts
 
 
+def test_average_salary_counts_every_season_he_is_signed_for():
+    assert average_salary(deal(6, 19, 20)) == 15 * M
+
+
 def test_a_free_agent_who_just_signed_is_worth_about_what_he_signed_for():
     """Norman Powell: a starter's minutes, but nobody offered him more than $22M."""
     powell = deal(22, 23)
@@ -117,6 +122,9 @@ def test_a_player_who_just_extended_moves_halfway_to_what_he_agreed_to():
     extended = skill_with_contract(0.13, podziemski, FULL, rookie_deal=True, extended=True)
     free_agent = skill_with_contract(0.13, podziemski, FULL, just_signed=True)
     assert free_agent < extended < 0.13  # only his own team could make an offer, so it says less
+    # A bigger discount he already had stays: Neemias Queta, a second-rounder with a small role.
+    queta = deal(2.7, 12.5, 13.5)
+    assert skill_with_contract(0.15, queta, LIMITED) == skill_with_contract(0.15, queta, LIMITED, extended=True)
     star = deal(14, 42, 45, 48)
     assert skill_with_contract(0.25, star, FULL, rookie_deal=True, extended=True) == 0.25  # a max deal can't go higher
 

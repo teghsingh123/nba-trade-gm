@@ -16,6 +16,10 @@ An "apron" is a payroll line above the salary cap. Each has tougher rules.
 Some players also have to wait. One who just signed can't be traded yet, and one who just
 came in a trade can't have his salary combined with a teammate's yet (see combining_problem).
 
+A player who signed a rookie extension that hasn't started counts as his small salary now for
+the team sending him, but as the average of everything he's signed for to the team getting
+him (see arriving_salary). It's often called the poison pill.
+
 Left out to keep it simple: minimum-salary contracts (which don't always need
 matching), trade exceptions saved from old trades, hard caps, no-trade clauses
 and roster limits. Payrolls count players whose salary is in our data, plus what
@@ -42,6 +46,14 @@ MATCHING_BUFFER = 9_096_000
 def salary(player: PlayerInputs) -> int:
     """This season's salary; 0 if it isn't in our data."""
     return player.salaries.get(CURRENT_SEASON, 0)
+
+
+def arriving_salary(player: PlayerInputs) -> int:
+    """What he counts as for the team getting him.
+
+    Example: Brandin Podziemski makes $5.7M now, then $110M over 5 years -> $19.3M
+    """
+    return salary(player) if player.matching_salary is None else player.matching_salary
 
 
 def matching_limit(outgoing: int) -> int:
@@ -112,7 +124,7 @@ def combining_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[P
     over_apron = payroll_after > FIRST_APRON
     parts = [salary(p) for p in new] + [sum(salary(p) for p in sends if not p.alone_until)]
     space = [part if over_apron else matching_limit(part) for part in parts]
-    if fits_without_combining(space, [salary(p) for p in gets]):
+    if fits_without_combining(space, [arriving_salary(p) for p in gets]):
         return None
     names = " and ".join(p.name for p in new)
     return (
@@ -124,18 +136,23 @@ def combining_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[P
 def salary_problem(team: TeamProfile, sends: list[PlayerInputs], gets: list[PlayerInputs]) -> str | None:
     """Why the league would block this trade for one team, or None if it's allowed."""
     outgoing = sum(salary(p) for p in sends)
-    incoming = sum(salary(p) for p in gets)
+    incoming = sum(arriving_salary(p) for p in gets)
 
     limit = max_incoming(team.payroll, outgoing)
     if incoming > limit:
+        notes = [
+            f" {p.name} counts as ${arriving_salary(p) / 1e6:.1f}M, the average of his new deal."
+            for p in gets
+            if p.matching_salary is not None
+        ]
         return (
             f"{team.abbreviation} would take back ${incoming / 1e6:.1f}M in salary, "
-            f"but can take back at most ${limit / 1e6:.1f}M while sending out ${outgoing / 1e6:.1f}M."
+            f"but can take back at most ${limit / 1e6:.1f}M while sending out ${outgoing / 1e6:.1f}M." + "".join(notes)
         )
 
-    payroll_after = team.payroll - outgoing + incoming
+    payroll_after = team.payroll - outgoing + sum(salary(p) for p in gets)
     if payroll_after > SECOND_APRON and not fits_without_combining(
-        [salary(p) for p in sends], [salary(p) for p in gets]
+        [salary(p) for p in sends], [arriving_salary(p) for p in gets]
     ):
         return f"{team.abbreviation} is over the second apron, so it can't combine players' salaries to match a bigger one."
 

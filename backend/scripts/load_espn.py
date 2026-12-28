@@ -95,7 +95,7 @@ def move_players(players: list[Player], teams: dict[str, int], rosters: dict[str
         if new == old:
             continue
         player.nba_team_id = teams[new] if new else None
-        player.joined_on = player.banned_until = player.alone_until = None
+        player.joined_on = player.new_deal = player.banned_until = player.alone_until = None
         if new:
             words = how_acquired(old, today)
             player.joined_on = parse_joined_on(words)

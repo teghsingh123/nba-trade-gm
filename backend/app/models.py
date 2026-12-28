@@ -110,6 +110,7 @@ class Player(Base):
     draft_year: Mapped[int | None]  # NULL = undrafted (from load_draft)
     draft_pick: Mapped[int | None]  # 1 to 60, counting through both rounds
     joined_on: Mapped[date | None]  # when his team signed or traded for him (NULL = drafted by them)
+    new_deal: Mapped[str | None]  # "re-signed" or "extended" with his own team since the summer (data/new_deals.csv)
     # League rules (see trade_dates in scripts/load_players.py). NULL = no rule applies.
     banned_until: Mapped[date | None]  # he can't be traded before this day
     alone_until: Mapped[date | None]  # before this day, his salary can't be added to a teammate's
@@ -198,6 +199,17 @@ class PlayerSeasonStats(Base):
         CheckConstraint("games_played >= 0", name="games_non_negative"),
         CheckConstraint("minutes_per_game >= 0", name="minutes_non_negative"),
     )
+
+
+class DataUpdate(Base):
+    """When the rosters, contracts and injuries were last updated. Always one row (id 1)."""
+
+    __tablename__ = "data_updates"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the latest try
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the latest one that worked
+    failed: Mapped[bool] = mapped_column(default=False)  # the latest try didn't work
 
 
 class AIUsage(Base):

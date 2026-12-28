@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { formatAssets, formatInjury, formatSalary, formatValue, resultText, tradesText, tradeText } from "./format"
+import { formatAssets, formatInjury, formatSalary, formatTime, formatValue, resultText, tradesText, tradeText } from "./format"
 
 test("shows a salary in millions", () => {
     expect(formatSalary(62_587_158)).toBe("$62.6M")
@@ -96,4 +96,9 @@ test("writes trades as plain text", () => {
     ].join("\n")
     expect(tradeText(idea, "GSW")).toBe(text)
     expect(tradesText([idea, idea], "GSW")).toBe(`1. ${text}\n\n2. ${text}`)
+})
+
+test("writes a time in the visitor's time zone", () => {
+    const text = formatTime("2026-12-28T01:09:00Z", "America/Los_Angeles")
+    expect(text.replace(/\s/g, " ")).toBe("Dec 27, 5:09 PM") // some browsers use a special space before PM
 })
