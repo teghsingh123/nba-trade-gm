@@ -18,8 +18,9 @@ explanation.
   make it a yes, if there is one.
 - **Pick conditions:** send a pick outright, protected, as swap rights, or as the better or worse of two.
 - **Why?:** opens up any trade and shows the pieces behind each value. It's plain code, so it needs no AI.
-- **Trade Finder:** trades the other team would accept, for a player you want or one
-  you're shopping.
+- **Trade Finder:** trades the other team would accept, for players you want or players
+  you're shopping, up to 4 in one deal. To save every player's trades to one text file, run
+  `uv run python -m scripts.all_trades` from `backend`.
 - **Player Finder, free agents and league pages** to browse all 30 teams.
 
 ## Stack
@@ -118,7 +119,8 @@ Things it gets wrong or leaves out:
   rated partly by his salary, which helps defenders but also flatters some
   overpaid players. Cheap veterans who play under 30 minutes are marked down,
   because teams don't pay star prices for them. So are free agents who signed since the summer
-  (everyone could have had them at that price) and, by half as much, second-round picks from their third season on.
+  (everyone could have had them at that price) and, by less, players who just signed a rookie extension
+  and second-round picks from their third season on.
 - **Positions are only guard, forward and center.** A player is worth less to a team
   that's already deep at his position, but the model can't tell a point guard from a
   shooting guard. Two guards arriving in one trade are each judged as if they came alone.
@@ -127,7 +129,9 @@ Things it gets wrong or leaves out:
   injuries barely helped predict missed games. It can't tell an injury from a suspension.
 - **GMs want extra to give up the best player in a trade.** How much is judgment: half the gap
   between him and the best single thing they get back. For a player 24 or younger, only another player counts,
-  because a pick is just a chance at someone like him. For a star under 30, only another star counts.
+  because a pick is just a chance at someone like him. For a star under 33, only another star counts.
+- **Extra players cost a little.** A team wants $2M more for each player it takes back beyond the number it sends,
+  because they need roster spots and minutes. The size is judgment.
 - **Bad contracts have a going rate.** A team never pays much more to lose one than other teams would ask to take it.
 - **Loyalty is one simple rule.** A team never counts a player it has had for 8 years or more as less than $0, so it
   won't pay to lose him, as long as he plays 20 minutes a night. Chemistry isn't counted: two-man synergy mostly didn't last from one season to the next.

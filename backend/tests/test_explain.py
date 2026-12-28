@@ -75,7 +75,7 @@ def test_a_player_with_no_contract_says_so():
 
 def test_the_extra_a_team_wants_is_explained():
     star = make_player("Star", 0.21, 27, [50, 54, 58], just_joined=True)
-    verdict = judge_side(TeamProfile("ANY", TeamDirection.BUYING), [PLAYERS[1]], [star], TODAY)
+    verdict = judge_side(TeamProfile("ANY", TeamDirection.BUYING), [PLAYERS[1], PLAYERS[2]], [star], TODAY)
     lines = explain_needs(verdict, [star])
-    assert len(lines) == 3
+    assert len(lines) == 4
     assert sum(line.amount for line in lines) == pytest.approx(verdict.needs)

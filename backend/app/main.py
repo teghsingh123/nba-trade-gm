@@ -280,6 +280,7 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
 
     Ask for another team's player: which of your players would they take?
     Ask for your own player: what's the fairest offer from each team?
+    with_players adds more players from the same team to the deal.
     """
     check_save(session, request.save_id)
     today = date.today()
@@ -289,11 +290,17 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
     my_id = next((tid for tid, t in teams.items() if t.abbreviation == request.team.upper()), None)
     if my_id is None:
         raise HTTPException(status_code=404, detail=f"Unknown team: {request.team}")
-    player = players.get(request.player_id)
-    if player is None:
-        raise HTTPException(status_code=404, detail=f"No player with id {request.player_id}")
-    if player.nba_team_id is None:
-        raise HTTPException(status_code=400, detail=f"{player.name} is a free agent, so there is no team to trade with")
+    wanted: list[PlayerInputs] = []
+    for player_id in dict.fromkeys([request.player_id, *request.with_players]):  # each one once
+        player = players.get(player_id)
+        if player is None:
+            raise HTTPException(status_code=404, detail=f"No player with id {player_id}")
+        if player.nba_team_id is None:
+            raise HTTPException(status_code=400, detail=f"{player.name} is a free agent, so there is no team to trade with")
+        wanted.append(player)
+    their_team_id = wanted[0].nba_team_id
+    if any(p.nba_team_id != their_team_id for p in wanted):
+        raise HTTPException(status_code=400, detail="Players in one package have to be on the same team")
 
     rosters: dict[int, list[PlayerInputs]] = {tid: [] for tid in teams}
     for p in players.values():
@@ -312,15 +319,15 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
             pick_packages(other, me, their_picks, league_picks, my_picks, request.use_conditions),
         )
 
-    if player.nba_team_id == my_id:
+    if their_team_id == my_id:
         others = [(team, rosters[tid]) for tid, team in teams.items() if tid != my_id]
         packages = {team.abbreviation: packages_with(tid) for tid, team in teams.items() if tid != my_id}
-        ideas = shop_player(teams[my_id], player, others, request.max_players, today, packages) # type: ignore
+        ideas = shop_player(teams[my_id], wanted, others, request.max_players, today, packages) # type: ignore
     else:
         offerable = [p for p in rosters[my_id] if p.nba_player_id not in request.keep]
-        other = teams[player.nba_team_id]
-        mine, theirs = packages_with(player.nba_team_id)
-        ideas = get_player(teams[my_id], offerable, other, player, request.max_players, today, mine, theirs)
+        other = teams[their_team_id]
+        mine, theirs = packages_with(their_team_id)
+        ideas = get_player(teams[my_id], offerable, other, wanted, request.max_players, today, mine, theirs)
 
     return FinderResult(
         total=len(ideas),
@@ -333,6 +340,7 @@ def trade_finder(request: FinderRequest, session: Session = Depends(get_session)
                 you_get_picks=[to_pick_out(p) for p in idea.you_get_picks],
                 your_net=round(idea.your_net),
                 their_net=round(idea.their_net),
+                good_for_you=idea.good_for_you,
             )
             for idea in ideas[:MAX_IDEAS]
         ],

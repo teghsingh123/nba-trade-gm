@@ -110,6 +110,17 @@ def test_a_free_agent_who_just_signed_is_worth_about_what_he_signed_for():
     assert skill_with_contract(0.22, deal(42, 45), FULL, just_signed=True) == 0.22  # a max deal can't go higher
 
 
+def test_a_player_who_just_extended_moves_halfway_to_what_he_agreed_to():
+    """Brandin Podziemski: $110M over 5 years, and he had more trade value than Anthony Davis."""
+    podziemski = deal(5.7, 19, 20.5, 22, 23.5, 25)
+    assert skill_with_contract(0.13, podziemski, FULL, rookie_deal=True) == 0.13
+    extended = skill_with_contract(0.13, podziemski, FULL, rookie_deal=True, extended=True)
+    free_agent = skill_with_contract(0.13, podziemski, FULL, just_signed=True)
+    assert free_agent < extended < 0.13  # only his own team could make an offer, so it says less
+    star = deal(14, 42, 45, 48)
+    assert skill_with_contract(0.25, star, FULL, rookie_deal=True, extended=True) == 0.25  # a max deal can't go higher
+
+
 def test_a_second_rounder_in_a_part_time_role_is_marked_down_by_year_three():
     """Cam Spencer: 26, 22 minutes a night, and he had more trade value than Pascal Siakam."""
     assert second_round_veteran(CURRENT_SEASON - 2, 53)

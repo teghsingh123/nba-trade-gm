@@ -17,7 +17,7 @@ from app.valuation.picks import PickInputs
 from app.valuation.player import PlayerInputs
 from app.valuation.skill import CURRENT_SEASON
 from app.valuation.team_lens import TeamProfile, value_to_team
-from app.valuation.trade import ACCEPT_MARGIN, can_replace, judge_side, judge_trade, needed_back, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, EXTRA_PLAYER_COST, can_replace, judge_side, judge_trade, needed_back, net_needed, new_player_extra
 
 M = 1_000_000
 TODAY = date(2026, 12, 19)  # fixed, so the tests don't change as real time passes
@@ -198,6 +198,20 @@ def test_a_pile_of_role_players_does_not_get_a_star():
     assert owner.net > ACCEPT_MARGIN
     assert not owner.accepts
     assert owner.best_given == "Prime Star"
+
+
+# --- extra for taking back more players than it sends -------------------------
+
+
+def test_a_team_wants_extra_to_take_back_more_players():
+    """Boston gave up Derrick White and a first for three Dallas forwards."""
+    one = make_player("One", 0.12, 28, [20 * M] * 2)
+    three = [make_player(name, 0.09, 28, [6 * M] * 2) for name in ("A", "B", "C")]
+    buying = team(TeamDirection.BUYING)
+    gets_three, gets_one = judge_trade(buying, [one], buying, three, TODAY)
+    assert (gets_three.crowding, gets_one.crowding) == (2 * EXTRA_PLAYER_COST, 0)
+    alone = judge_side(buying, three[:1], [one], TODAY)
+    assert gets_three.needs == pytest.approx(alone.needs + 2 * EXTRA_PLAYER_COST)
 
 
 # --- extra for a player the team just got --------------------------------------

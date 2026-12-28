@@ -104,6 +104,18 @@ def test_on_off_counts_for_less_in_a_small_role():
     assert 0 < small_role < 0.3 * big_role
 
 
+def test_on_off_that_repeats_every_year_counts_for_more():
+    """Derrick White: Boston was much better with him on the court two seasons in a row."""
+
+    def bonus(seasons: list[int]) -> float:
+        def rating(on_off: float | None) -> float:
+            return skill_rating([SeasonLine(s, 60, 32, pie=0.11, on_off_defense=on_off, on_off_offense=0.0) for s in seasons])
+
+        return rating(12.0) - rating(2.0)
+
+    assert bonus([2026, 2025]) > 1.2 * bonus([2026]) > 0
+
+
 def test_defense_never_makes_a_role_player_a_superstar():
     lockdown = line(deflections=5.0, shot_defense=2.0, on_off_defense=10.0)
     superstar = SeasonLine(2026, 60, 34, pie=0.18, usage=0.32, true_shooting=0.63)

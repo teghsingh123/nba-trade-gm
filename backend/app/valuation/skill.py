@@ -58,6 +58,9 @@ AVERAGE_ON_OFF_OFFENSE = -1.21
 # On/off is noisy: it also depends on teammates and luck. Count it in full only
 # with a lot of minutes: a third at 1000 minutes, half at 2000. Checked on 536
 # pairs of seasons: 2000 predicted a player's next on/off better than 1000 did.
+# These are his minutes from every season we use, added up: a number that repeats year after
+# year isn't luck. Checked on 1,296 pairs of seasons: that predicted the next on/off better
+# than judging each season alone, in all five years where players had more than one to add up.
 ON_OFF_TRUST_MINUTES = 2000
 
 # Minutes. 1.0 = a full-time starter's 34 a night. Like PRIOR_PIE, everyone
@@ -104,16 +107,21 @@ def defense_bonus(line: SeasonLine) -> float:
     )
 
 
-def on_off_bonus(line: SeasonLine) -> float:
-    """Skill added (or taken away) for how the team plays with him on the court."""
-    trust = line.total_minutes / (line.total_minutes + ON_OFF_TRUST_MINUTES)
+def on_off_bonus(line: SeasonLine, measured_minutes: float | None = None) -> float:
+    """Skill added (or taken away) for how the team plays with him on the court.
+
+    measured_minutes is his minutes over all the seasons we have on/off for. Without it,
+    only this season's count.
+    """
+    minutes = line.total_minutes if measured_minutes is None else measured_minutes
+    trust = minutes / (minutes + ON_OFF_TRUST_MINUTES)
     return trust * (
         ON_OFF_DEFENSE_WEIGHT * above_average(line.on_off_defense, AVERAGE_ON_OFF_DEFENSE)
         + ON_OFF_OFFENSE_WEIGHT * above_average(line.on_off_offense, AVERAGE_ON_OFF_OFFENSE)
     )
 
 
-def season_skill(line: SeasonLine) -> float:
+def season_skill(line: SeasonLine, measured_minutes: float | None = None) -> float:
     """One season's PIE plus the scoring, defense and on/off bonuses.
 
     Examples, with average defense and on/off:
@@ -123,7 +131,7 @@ def season_skill(line: SeasonLine) -> float:
     """
     scoring = 2 * line.usage * line.true_shooting - AVERAGE_SCORING
     scoring_bonus = scoring * (SCORING_REWARD if scoring > 0 else SCORING_PENALTY)
-    return line.pie + scoring_bonus + defense_bonus(line) + on_off_bonus(line)
+    return line.pie + scoring_bonus + defense_bonus(line) + on_off_bonus(line, measured_minutes)
 
 
 # When we look back, no year counts as a bigger drop than age 34's, the oldest we've measured.
@@ -181,12 +189,17 @@ def skill_rating(
         850 minutes at PIE 0.254 this season   -> about 0.214
     """
     total = weights = real_minutes = 0.0
+    measured_minutes = sum(
+        line.total_minutes
+        for line in lines
+        if CURRENT_SEASON - line.season in SEASON_WEIGHTS and line.on_off_defense is not None
+    )
 
     for line in lines:
         weight = line.total_minutes * SEASON_WEIGHTS.get(CURRENT_SEASON - line.season, 0.0)
         if weight == 0:
             continue
-        total += weight * aged_to_now(season_skill(line), line.season, age)
+        total += weight * aged_to_now(season_skill(line, measured_minutes), line.season, age)
         weights += weight
         real_minutes += line.total_minutes
 

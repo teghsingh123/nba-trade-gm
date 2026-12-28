@@ -74,6 +74,7 @@ export type DraftPick = {
 export type FinderRequest = {
   team: string
   player_id: number // on your team = shop him; on another team = go get him
+  with_players: number[] // more players from his team, in the same deal
   max_players: number
   keep: number[] // your players the finder must not offer
   use_conditions: boolean // may one of those picks be protected, a swap, or one of two?
@@ -95,6 +96,7 @@ export type TradeIdea = {
   you_get_picks: DraftPick[]
   your_net: number
   their_net: number
+  good_for_you: boolean // would your own team's GM say yes too?
 }
 
 export type FinderResult = {

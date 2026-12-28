@@ -14,7 +14,7 @@ and every pair of moves. A counter has to:
     3. not be a bad deal for you: a GM doesn't bother asking for something you'd
        laugh at. You may lose up to MOST_YOU_MIGHT_OVERPAY,
        plus whatever extra they need for giving up the best player in the deal
-       or one they just got.
+       or one they just got, or for taking on extra players.
 
 Out of those we take the one with the fewest moves, and then the best one for you.
 If nothing fits, there's no counter.
@@ -29,7 +29,7 @@ from app.valuation.picks import PickInputs, pick_cost, pick_value, stepien_probl
 from app.valuation.player import PlayerInputs
 from app.valuation.salary_rules import trade_problems
 from app.valuation.team_lens import TeamProfile, player_value
-from app.valuation.trade import ACCEPT_MARGIN, can_replace, needed_back, net_needed, new_player_extra
+from app.valuation.trade import ACCEPT_MARGIN, can_replace, extra_players_cost, needed_back, net_needed, new_player_extra
 
 MAX_MOVES = 2
 MOST_YOU_MIGHT_OVERPAY = 10_000_000  # judgment: people do pay a little extra for a player they want
@@ -142,6 +142,7 @@ def find_counter(
                 to_them[best] if best else 0.0,
                 max((to_them[k] for k in yours if can_replace(assets[k], needs_back)), default=0.0),
             ) + sum(new_player_extra(assets[k], to_them[k]) for k in theirs if k[0] == "player")
+            needed += extra_players_cost(sum(k[0] == "player" for k in theirs), sum(k[0] == "player" for k in yours))
             most_you_pay = MOST_YOU_MIGHT_OVERPAY + needed - ACCEPT_MARGIN
             if their_net >= needed and your_net >= -most_you_pay:
                 candidates.append((count, -your_net, sorted(yours), sorted(theirs), their_net))

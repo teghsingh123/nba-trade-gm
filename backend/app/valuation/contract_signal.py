@@ -57,6 +57,10 @@ SECOND_ROUND_TRUST = 0.5
 # our stats alone their deals were already worth about $0 on average, so this only
 # matters for the odd one out.
 JUST_SIGNED_TRUST = 0.75
+# A player who just signed a rookie extension: both sides agreed on that price months ago. It
+# counts less than a free agent's, because only his own team could make an offer. Without this,
+# Brandin Podziemski ($110M over 5 years) had more trade value than Anthony Davis. Judgment.
+JUST_EXTENDED_TRUST = 0.5
 NEAR_MAX_SALARY = 35_000_000  # max contracts start around $40M: pay this high was limited by the rules
 ROOKIE_DEAL_SEASONS = 4
 
@@ -135,11 +139,12 @@ def skill_with_contract(
     rookie_deal: bool = False,
     just_signed: bool = False,
     second_rounder: bool = False,
+    extended: bool = False,
 ) -> float:
     """The stats skill, moved toward what his contract says.
 
     Up when the contract says he's better; down only for a cheap veteran with limited
-    minutes or one who just signed as a free agent.
+    minutes or one who just signed as a free agent or signed an extension.
 
     Example: Camara, stats 0.076, $18.1M a year with 4 seasons left
         -> 0.076 + 0.85 * (0.113 - 0.076) = 0.107
@@ -153,7 +158,11 @@ def skill_with_contract(
     best_salary = max(pay / CAP_GROWTH ** (season - CURRENT_SEASON) for season, pay in salaries.items())
     paid_like = skill_paid_for(best_salary)
     if paid_like < skill:
-        if best_salary >= NEAR_MAX_SALARY or (rookie_deal and not second_rounder):
+        if best_salary >= NEAR_MAX_SALARY:
+            return skill
+        if extended:
+            return skill - JUST_EXTENDED_TRUST * (skill - paid_like)
+        if rookie_deal and not second_rounder:
             return skill
         trust = (SECOND_ROUND_TRUST if rookie_deal else LOW_PAY_TRUST) * limited_role(minutes_share)
         if just_signed:

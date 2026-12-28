@@ -1,28 +1,30 @@
-// Trade Finder: pick a player and get trades the other GM would say yes to
+// Trade Finder: pick a player (or several from one team) and get trades the other GM would say yes to
 // and the NBA's salary rules allow.
 //
-//  (o) Get a player   ( ) Trade away a player
-//  Team [Denver Nuggets v]  Player [Nikola Jokić v]
+//  (o) Get players   ( ) Trade away players
+//  Team [Denver Nuggets v]  Player [Add another player v]
+//  Nikola Jokić ($59.0M) [Remove]
 //  Most players in the package [2 v]
 //  Don't offer: [x] Lauri Markkanen  [ ] Keyonte George ...
 //  [Find trades]
 //
-//  Good for both teams
+//  17 teams would deal. The first 3 are good for you too.  [Copy all trades]
 //  Team  You send            You get              Your value  Their value
 //  DEN   A ($20M), B ($5M)   Nikola Jokić ($59M)  +$12.0M     +$6.1M   [Open trade]
-//
-//  > 8 more they'd accept, but you'd overpay      (click to open)
 
 import { Fragment, useState } from "react"
 import CopyButton from "./CopyButton"
 import { findTrades, termsOf, type FinderResult, type Team, type TradeIdea } from "./api"
-import { formatAssets, formatSalary, formatValue, splitByGain, tradesText, tradeText } from "./format"
+import { formatAssets, formatSalary, formatValue, resultText, tradesText, tradeText } from "./format"
 import { type TradeStart } from "./ProposeTrade"
 import { useSave } from "./save"
 import TradeWhy from "./TradeWhy"
 import { useRoster } from "./useRoster"
 
 type Goal = "get" | "shop"
+
+const MAX_PACKAGE = 4 // most players you can ask for or trade away in one deal
+
 type Props = { myTeam: Team; teams: Team[]; onTrade: (start: TradeStart) => void }
 
 export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
@@ -31,7 +33,7 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
 
     const [goal, setGoal] = useState<Goal>("get")
     const [otherAbbr, setOtherAbbr] = useState(otherTeams[0].abbreviation)
-    const [playerId, setPlayerId] = useState<number | null>(null)
+    const [playerIds, setPlayerIds] = useState<number[]>([]) // everyone here goes in the same deal
     const [maxPlayers, setMaxPlayers] = useState(2)
     const [keep, setKeep] = useState<number[]>([]) // my players not to offer
 
@@ -45,6 +47,7 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
     const mine = useRoster(myTeam.abbreviation)
     const theirs = useRoster(otherAbbr)
     const choices = goal === "get" ? theirs : mine // whose players the Player list shows
+    const picked = choices.players.filter((p) => playerIds.includes(p.nba_player_id))
 
     // Any change to the question makes the old answer wrong, so clear it.
     function clearAnswer() {
@@ -54,13 +57,18 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
 
     function changeGoal(newGoal: Goal) {
         setGoal(newGoal)
-        setPlayerId(null)
+        setPlayerIds([])
         clearAnswer()
     }
 
     function changeTeam(abbr: string) {
         setOtherAbbr(abbr)
-        setPlayerId(null)
+        setPlayerIds([])
+        clearAnswer()
+    }
+
+    function changePlayers(ids: number[]) {
+        setPlayerIds(ids)
         clearAnswer()
     }
 
@@ -70,12 +78,14 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
     }
 
     function search() {
-        if (playerId === null) return
+        const [first, ...others] = playerIds
+        if (first === undefined) return
         setSearching(true)
         clearAnswer()
         findTrades({
             team: myTeam.abbreviation,
-            player_id: playerId,
+            player_id: first,
+            with_players: others,
             max_players: maxPlayers,
             keep,
             use_picks: usePicks,
@@ -96,12 +106,12 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
             <fieldset disabled={searching} style={{ border: "none", padding: 0, margin: 0 }}>
                 <p>
                     <label>
-                        <input type="radio" name="goal" checked={goal === "get"} onChange={() => changeGoal("get")} /> Get a
-                        player
+                        <input type="radio" name="goal" checked={goal === "get"} onChange={() => changeGoal("get")} /> Get
+                        players
                     </label>{" "}
                     <label>
                         <input type="radio" name="goal" checked={goal === "shop"} onChange={() => changeGoal("shop")} />{" "}
-                        Trade away a player
+                        Trade away players
                     </label>
                 </p>
 
@@ -121,21 +131,35 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
                     <label>
                         Player{" "}
                         <select
-                            value={playerId ?? ""}
-                            onChange={(e) => {
-                                setPlayerId(e.target.value ? Number(e.target.value) : null)
-                                clearAnswer()
-                            }}
+                            value=""
+                            disabled={picked.length >= MAX_PACKAGE}
+                            onChange={(e) => changePlayers([...playerIds, Number(e.target.value)])}
                         >
-                            <option value="">{choices.loading ? "Loading..." : "Pick a player"}</option>
-                            {choices.players.map((p) => (
-                                <option key={p.nba_player_id} value={p.nba_player_id}>
-                                    {p.name} ({formatSalary(p.salary_this_season)})
-                                </option>
-                            ))}
+                            <option value="" disabled>
+                                {choices.loading ? "Loading..." : picked.length ? "Add another player" : "Pick a player"}
+                            </option>
+                            {choices.players
+                                .filter((p) => !playerIds.includes(p.nba_player_id))
+                                .map((p) => (
+                                    <option key={p.nba_player_id} value={p.nba_player_id}>
+                                        {p.name} ({formatSalary(p.salary_this_season)})
+                                    </option>
+                                ))}
                         </select>
                     </label>
                 </p>
+                {picked.length > 0 && (
+                    <ul>
+                        {picked.map((p) => (
+                            <li key={p.nba_player_id}>
+                                {p.name} ({formatSalary(p.salary_this_season)}){" "}
+                                <button onClick={() => changePlayers(playerIds.filter((id) => id !== p.nba_player_id))}>
+                                    Remove
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
                 {choices.error && <p className="bad">Could not load the roster: {choices.error}</p>}
 
                 <p>
@@ -204,7 +228,7 @@ export default function TradeFinder({ myTeam, teams, onTrade }: Props) {
                 )}
 
                 <p>
-                    <button onClick={search} disabled={playerId === null}>
+                    <button onClick={search} disabled={playerIds.length === 0}>
                         {searching ? "Searching..." : "Find trades"}
                     </button>
                 </p>
@@ -230,40 +254,17 @@ function Ideas({ result, goal, myAbbr, saveId, onTrade }: IdeasProps) {
             <p>
                 {goal === "get"
                     ? "No offer works: their GM turns it down, or the salaries don't match. Try more players, or protect fewer."
-                    : "No team has an offer that works, either because they don't want him or because the salaries don't match."}
+                    : "No team has an offer that works, either because they don't want what you're sending or because the salaries don't match."}
             </p>
         )
     }
 
-    const { good, overpay } = splitByGain(result.ideas)
-    const table = (ideas: TradeIdea[]) => <IdeaTable ideas={ideas} myAbbr={myAbbr} saveId={saveId} onTrade={onTrade} />
-
     return (
         <>
             <p>
-                {goal === "get"
-                    ? `Their GM would accept ${result.total} ${result.total === 1 ? "offer" : "offers"}.`
-                    : `${result.total} ${result.total === 1 ? "team" : "teams"} would deal. This is the fairest offer from each.`}{" "}
-                {result.total > result.ideas.length && `Showing the ${result.ideas.length} fairest.`}
+                {resultText(result, goal)} <CopyButton text={tradesText(result.ideas, myAbbr)} label="Copy all trades" />
             </p>
-            <p>
-                {/* in the order they're shown, so the numbers match the page */}
-                <CopyButton text={tradesText([...good, ...overpay], myAbbr)} label="Copy all trades" />
-            </p>
-            {good.length > 0 ? (
-                <>
-                    <h3>Good for both teams</h3>
-                    {table(good)}
-                </>
-            ) : (
-                <p>None of these are good for you: a GM wants to gain at least $5M.</p>
-            )}
-            {overpay.length > 0 && (
-                <details>
-                    <summary>{overpay.length} they'd accept, but you'd gain too little or lose value</summary>
-                    {table(overpay)}
-                </details>
-            )}
+            <IdeaTable ideas={result.ideas} myAbbr={myAbbr} saveId={saveId} onTrade={onTrade} />
         </>
     )
 }

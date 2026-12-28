@@ -201,8 +201,8 @@ def test_finder_adds_picks_only_when_needed_and_agrees_with_the_judge():
     roster = [player(1, 0.13, 20 * M), player(3, 0.16, 20 * M)]
     target = player(2, 0.14, 20 * M)
     mine = pick_packages(CONTENDER, REBUILDER, ALL, ALL)
-    without = get_player(CONTENDER, roster, REBUILDER, target, 1, TODAY)
-    ideas = get_player(CONTENDER, roster, REBUILDER, target, 1, TODAY, mine)
+    without = get_player(CONTENDER, roster, REBUILDER, [target], 1, TODAY)
+    ideas = get_player(CONTENDER, roster, REBUILDER, [target], 1, TODAY, mine)
     assert len(ideas) > len(without)
     by_player = {i.you_send[0].nba_player_id: i for i in ideas}
     assert by_player[1].you_send_picks  # not good enough alone
@@ -237,7 +237,7 @@ def package(gain: float, condition: bool = False) -> PickPackage:
 )
 def test_a_condition_is_only_used_when_it_really_helps(plain, conditional, chosen):
     options = [package(conditional * M, condition=True)] + ([package(plain * M)] if plain else [])
-    found = Packages(options).smallest(10 * M, lambda p: p.gain >= 10 * M)
+    found = Packages(options).cheapest(lambda p: p.gain >= 10 * M)
     assert found.gain == chosen * M
 
 

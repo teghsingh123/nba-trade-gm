@@ -25,6 +25,7 @@ from app.models import Save, Team, Trade, TradeAsset
 
 CURRY = 201939  # GSW; he signed an extension, so he can't be traded this season
 PORZINGIS = 204001  # GSW
+MOODY = 1630541  # GSW
 SARR = 1642259  # Alex Sarr, WAS
 LEBRON = 2544  # not on GSW
 ANTHONY_DAVIS = 203076  # WAS
@@ -218,10 +219,17 @@ def test_finder_shops_your_own_player_to_other_teams(client):
         ({"team": "XYZ", "player_id": CURRY}, 404),
         ({"team": "GSW", "player_id": 1}, 404),
         ({"team": "GSW", "player_id": CURRY, "max_players": 9}, 422),
+        ({"team": "GSW", "player_id": CURRY, "with_players": [ANTHONY_DAVIS]}, 400),  # different teams
     ],
 )
 def test_finder_bad_requests(client, body, status):
     assert client.post("/trade-finder", json=body).status_code == status
+
+
+def test_finder_trades_a_package_together(client):
+    ideas = find(client, "GSW", PORZINGIS, with_players=[MOODY])["ideas"]
+    assert ideas
+    assert all(set(ids_of(i["you_send"])) == {PORZINGIS, MOODY} for i in ideas)
 
 
 def test_finder_can_leave_picks_out(client):

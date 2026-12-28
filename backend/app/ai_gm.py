@@ -220,6 +220,8 @@ def _trade_brief(
             brief["what_could_replace_him"] = NEEDED_BACK[verdict.needed_back]
     if verdict.just_joined:
         brief["you_just_got"] = f"You signed, extended, traded for or drafted {format_names(verdict.just_joined)} only months ago, so you want extra to move on"
+    if verdict.crowding:
+        brief["more_players_than_you_send"] = "Each extra player needs a roster spot and minutes, so you want a bit more to take them"
     if counter:
         # Only the changes: everything else in the offer stays the same.
         brief["counteroffer"] = {

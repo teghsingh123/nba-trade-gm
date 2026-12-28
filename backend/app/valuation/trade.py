@@ -8,7 +8,8 @@ both measured with player_value() and pick_value() for THAT team (pick_cost() fo
 it gives). A team accepts only if its
 net is at least ACCEPT_MARGIN: real GMs don't take a dead-even deal, since
 every trade has risk and hassle. It needs more than that to give up the best player in
-the deal (see net_needed) or a player it just got (see new_player_extra).
+the deal (see net_needed) or a player it just got (see new_player_extra), or to take back
+more players than it sends (see extra_players_cost).
 
 The same trade can be a yes for one team and a no for the other, or a yes for
 both: a contender and a rebuilder can both win a trade, because they care
@@ -40,8 +41,15 @@ YOUNG_CORE_AGE = 24
 # In the same way, only another star can stand in for a star in his prime. Without this,
 # Indiana gave up Tyrese Haliburton for Jabari Smith Jr.: a role player on a long, fair
 # deal can have the same trade value as a star on a max deal, but he isn't a star.
-# An older star can go for a package, because his team knows the end is near.
-PRIME_ENDS = 30
+# An older star can go for a package, because his team knows the end is near. It was 30, and
+# New York gave up Jalen Brunson, 30, for Jabari Smith Jr. and Steven Adams.
+PRIME_ENDS = 33
+
+# Each extra player takes a roster spot (15 at most) and minutes from someone already there,
+# but the values are added up as if everyone could play. Without this, Boston gave up Derrick
+# White and a first for three Dallas forwards. The size is judgment: at $3M, ordinary
+# two-for-one trades stopped working too.
+EXTRA_PLAYER_COST = 2_000_000
 
 
 def net_needed(best_given: float, best_received: float) -> float:
@@ -102,6 +110,14 @@ def new_player_extra(player: PlayerInputs, value: float) -> float:
     return salary_after_this_season(player.salaries) if player.just_joined and value > 0 else 0.0
 
 
+def extra_players_cost(gives: int, gets: int) -> float:
+    """The extra a team wants for taking back more players than it sends.
+
+    Example: sends 1 player, gets 3 -> 2 * $2M = $4M
+    """
+    return EXTRA_PLAYER_COST * max(gets - gives, 0)
+
+
 @dataclass
 class PlayerValue:
     """One player or draft pick in a trade, and what it's worth to the team judging it."""
@@ -119,10 +135,11 @@ class TeamVerdict:
     gives: list[PlayerValue]
     net: float  # total value of gets - total value of gives
     accepts: bool  # net >= needs
-    needs: float = ACCEPT_MARGIN  # from net_needed(), plus new_player_extra()
+    needs: float = ACCEPT_MARGIN  # from net_needed(), plus new_player_extra() and extra_players_cost()
     best_given: str | None = None  # the player it wants extra for, if any
     needed_back: str | None = None  # what had to come back for best_given: "star", "player" or None (anything)
     just_joined: list[str] = field(default_factory=list)  # players it just got, so it wants extra for them too
+    crowding: float = 0.0  # from extra_players_cost(), already part of needs
 
 
 def judge_side(
@@ -154,7 +171,8 @@ def judge_side(
 
     net = sum(pv.value for pv in gets) - sum(pv.value for pv in gives)
     usual = net_needed(best.value, max((pv.value for pv in replacements), default=0.0))
-    needs = usual + sum(extra for _, extra in extras)
+    crowding = extra_players_cost(len(outgoing), len(incoming))
+    needs = usual + sum(extra for _, extra in extras) + crowding
 
     return TeamVerdict (
        team=team.abbreviation,
@@ -166,6 +184,7 @@ def judge_side(
        best_given=best.name if usual > ACCEPT_MARGIN else None,
        needed_back=needed,
        just_joined=[name for name, extra in extras if extra > 0],
+       crowding=crowding,
     )
 
 

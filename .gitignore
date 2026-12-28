@@ -26,3 +26,6 @@ Thumbs.db
 
 # Project video (recordings and scripts)
 /videos/
+
+# Every trade the Trade Finder makes (scripts/all_trades.py)
+all-trades.txt

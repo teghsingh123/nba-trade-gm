@@ -75,6 +75,7 @@ class FinderRequest(BaseModel):
 
     team: str
     player_id: int
+    with_players: list[int] = Field(default=[], max_length=3)  # more players from his team, in the same deal
     max_players: int = Field(default=2, ge=1, le=3)  # biggest package to try
     keep: list[int] = []  # your players the finder must not offer
     use_picks: bool = True  # may either team add draft picks to even out a trade?
@@ -96,6 +97,7 @@ class TradeIdeaOut(BaseModel):
     you_get_picks: list[PickOut]
     your_net: int
     their_net: int
+    good_for_you: bool  # would your own team's GM say yes too?
 
 
 class FinderResult(BaseModel):

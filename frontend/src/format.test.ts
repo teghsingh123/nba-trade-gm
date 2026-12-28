@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { formatAssets, formatInjury, formatSalary, formatValue, splitByGain, tradesText, tradeText } from "./format"
+import { formatAssets, formatInjury, formatSalary, formatValue, resultText, tradesText, tradeText } from "./format"
 
 test("shows a salary in millions", () => {
     expect(formatSalary(62_587_158)).toBe("$62.6M")
@@ -57,18 +57,23 @@ test("lists players first, then picks", () => {
     expect(formatAssets([player], [pick])).toBe("Moses Moody ($12.5M), GSW 2029 first-round pick")
 })
 
-test("keeps trades you'd overpay in apart from good ones", () => {
-    const idea = (your_net: number) => ({
+test("says how many trades are good for you", () => {
+    const idea = (good_for_you: boolean) => ({
         other_team: "IND",
         you_send: [],
         you_get: [],
         you_send_picks: [],
         you_get_picks: [],
-        your_net,
+        your_net: 6_000_000,
         their_net: 6_000_000,
+        good_for_you,
     })
-    const [good, small, bad] = [idea(5_000_000), idea(1_500_000), idea(-45_400_000)]
-    expect(splitByGain([small, good, bad])).toEqual({ good: [good], overpay: [small, bad] })
+    const [good, bad] = [idea(true), idea(false)]
+    expect(resultText({ total: 2, ideas: [good, bad] }, "shop")).toBe("2 teams would deal. The first one is good for you too.")
+    expect(resultText({ total: 1, ideas: [bad] }, "shop")).toBe("1 team would deal, but you'd lose value or gain too little.")
+    expect(resultText({ total: 60, ideas: [good, good] }, "get")).toBe(
+        "Their GM would accept 60 offers (showing the 2 fairest), and you'd gain value too.",
+    )
 })
 
 test("writes trades as plain text", () => {
@@ -81,6 +86,7 @@ test("writes trades as plain text", () => {
         you_get_picks: [],
         your_net: -2_600_000,
         their_net: 7_600_000,
+        good_for_you: false,
     }
     const text = [
         "GSW sends: Draymond Green ($27.7M)",

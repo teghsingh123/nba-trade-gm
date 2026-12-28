@@ -1,6 +1,6 @@
 // Small helpers for showing values as text, shared by several screens.
 
-import type { DraftPick, IdeaPlayer, Injury, TradeIdea } from "./api"
+import type { DraftPick, FinderResult, IdeaPlayer, Injury, TradeIdea } from "./api"
 
 /** 62_587_158 -> "$62.6M". null (no contract) -> "-". */
 export function formatSalary(salary: number | null): string {
@@ -28,14 +28,18 @@ export function formatAssets(players: IdeaPlayer[], picks: DraftPick[]): string 
     return names.join(", ") || "-"
 }
 
-const WORTH_IT = 5_000_000 // what a GM wants to gain before saying yes (ACCEPT_MARGIN in the backend)
+/** The sentence above the Trade Finder's table. Trades your own GM would sign too come first. */
+export function resultText(result: FinderResult, goal: "get" | "shop"): string {
+    const { total, ideas } = result
+    const one = total === 1
+    const found =
+        goal === "get" ? `Their GM would accept ${total} ${one ? "offer" : "offers"}` : `${total} ${one ? "team" : "teams"} would deal`
+    const showing = total > ideas.length ? ` (showing the ${ideas.length} fairest)` : ""
 
-/** Split trades the other team accepts into ones that are good for you too, and ones where you'd overpay. */
-export function splitByGain(ideas: TradeIdea[]): { good: TradeIdea[]; overpay: TradeIdea[] } {
-    return {
-        good: ideas.filter((idea) => idea.your_net >= WORTH_IT),
-        overpay: ideas.filter((idea) => idea.your_net < WORTH_IT),
-    }
+    const good = ideas.filter((idea) => idea.good_for_you).length
+    if (good === 0) return `${found}${showing}, but you'd lose value or gain too little.`
+    if (good === ideas.length) return `${found}${showing}, and you'd gain value too.`
+    return `${found}${showing}. The first ${good === 1 ? "one is" : `${good} are`} good for you too.`
 }
 
 /** One Trade Finder trade as plain text, for pasting somewhere else. */

@@ -196,8 +196,9 @@ def explain_needs(verdict: TeamVerdict, outgoing: Sequence[PlayerInputs]) -> lis
             Line("Every team wants to gain at least this much", ACCEPT_MARGIN),
             Line(
                 f"Extra for {verdict.best_given}, worth more than {better}",
-                verdict.needs - new - ACCEPT_MARGIN,
+                verdict.needs - new - verdict.crowding - ACCEPT_MARGIN,
             ),
             Line(f"Extra for {' and '.join(verdict.just_joined)}, who they only just committed to", new),
+            Line("Extra for taking back more players than they send, who need roster spots and minutes", verdict.crowding),
         ]
     )

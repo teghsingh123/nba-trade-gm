@@ -103,6 +103,7 @@ def load_players(session: Session, today: date) -> dict[int, PlayerInputs]:
             on_rookie_deal(p.draft_year),
             just_signed,
             second_round_veteran(p.draft_year, p.draft_pick),
+            just_extended(p.draft_year, p.draft_pick, salaries[p.nba_player_id]),
         )
         skills = project_skill(skill, age, SEASONS)
         availability = [h * g for h, g in zip(healthy, games_share)]
