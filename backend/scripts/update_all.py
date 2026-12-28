@@ -10,11 +10,9 @@ or sends something odd, this stops there and yesterday's data stays.
 """
 
 from collections import Counter
-from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from app.data_updates import finish, start
 from app.db import SessionLocal
 from app.models import Player, Team
 from scripts import (
@@ -83,8 +81,6 @@ def main() -> None:
         raise SystemExit("Nothing was loaded. The downloads look wrong:\n  " + "\n  ".join(problems))
 
     before = current_teams()
-    with SessionLocal() as session:
-        start(session, datetime.now().astimezone(), wait=timedelta(0))
     # The order matters: contracts, stats and injuries point at players, and directions use everything.
     for loader in (
         load_players,
@@ -99,8 +95,6 @@ def main() -> None:
     ):
         print(f"\n== {loader.__name__.removeprefix('scripts.')}")
         loader.main()
-    with SessionLocal() as session:
-        finish(session, datetime.now().astimezone(), worked=True)
 
     changed = moves(before, current_teams())
     print(f"\n{len(changed)} players changed teams")

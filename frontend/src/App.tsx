@@ -17,7 +17,6 @@ import { useEffect, useState } from "react"
 import { createSave, getTeams, type Team } from "./api"
 import FrontOffice from "./FrontOffice"
 import { NO_SAVE, readStoredSave, SaveContext, writeStoredSave, type StoredSave } from "./save"
-import DataUpdated from "./DataUpdated"
 import TeamGrid from "./TeamGrid"
 
 // The free server goes to sleep when nobody's using it, and takes about a minute to
@@ -175,7 +174,6 @@ export default function App() {
         </button>
       </p>
       <hr />
-      <DataUpdated />
       <p>
         <small>
           A fan-made student project, not affiliated with the NBA. Data from NBA.com,

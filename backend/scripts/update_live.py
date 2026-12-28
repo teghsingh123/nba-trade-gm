@@ -1,19 +1,15 @@
 """Load today's moves, records, contracts, picks and injuries.
 
 Run from the backend folder:  uv run python -m scripts.update_live
-GitHub runs this every day for the live site (see .github/workflows/update-data.yml), and the
-site's Update button runs load_all (see app/data_updates.py).
+GitHub runs this every day for the live site (see .github/workflows/update-data.yml).
 
 It leaves out player stats and brand-new players, because the NBA's site doesn't answer
 servers. To get those too, run update_all from your own computer.
 """
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
 from time import sleep
 
-from app.data_updates import finish, start
-from app.db import SessionLocal
 from scripts import load_contracts, load_directions, load_espn, load_injuries, load_picks
 
 TRIES = 3
@@ -46,7 +42,7 @@ def cap_lab_problems(contracts: dict, picks: list[dict]) -> list[str]:
     return problems
 
 
-def load_all() -> None:
+def main() -> None:
     # Download and check these before changing anything. The other two check their own.
     contracts = with_retries(lambda: load_contracts.fetch_contracts(refresh=True))
     picks = with_retries(lambda: load_picks.fetch_picks(refresh=True))
@@ -60,19 +56,6 @@ def load_all() -> None:
     load_picks.main()
     with_retries(load_injuries.main)
     load_directions.main()
-
-
-def main() -> None:
-    # Write down when this ran, for the "last updated" time on the site.
-    with SessionLocal() as session:
-        start(session, datetime.now().astimezone(), wait=timedelta(0))
-    worked = False
-    try:
-        load_all()
-        worked = True
-    finally:
-        with SessionLocal() as session:
-            finish(session, datetime.now().astimezone(), worked)
 
 
 if __name__ == "__main__":

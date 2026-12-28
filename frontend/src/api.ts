@@ -16,13 +16,6 @@ export type Team = {
   direction: string
 }
 
-export type DataStatus = {
-  updated_at: string | null // null = never
-  updating: boolean // one is running now
-  failed: boolean // the latest try didn't work
-  can_update: boolean // false = someone just did
-}
-
 export type Injury = {
   injury_type: string
   severity: "minor" | "moderate" | "major" | "severe"
@@ -232,16 +225,6 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 /** A team's logo, from the NBA's own website. */
 export function teamLogoUrl(nbaTeamId: number): string {
   return `https://cdn.nba.com/logos/nba/${nbaTeamId}/global/L/logo.svg`
-}
-
-/** When the rosters, contracts and injuries were last updated. */
-export function getDataStatus(): Promise<DataStatus> {
-  return request<DataStatus>("/data")
-}
-
-/** Start an update. It takes about a minute: ask getDataStatus() when it's done. */
-export function startDataUpdate(): Promise<DataStatus> {
-  return request<DataStatus>("/data/update", { method: "POST" })
 }
 
 /** All 30 teams, sorted by abbreviation. */

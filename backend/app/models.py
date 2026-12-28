@@ -201,17 +201,6 @@ class PlayerSeasonStats(Base):
     )
 
 
-class DataUpdate(Base):
-    """When the rosters, contracts and injuries were last updated. Always one row (id 1)."""
-
-    __tablename__ = "data_updates"
-
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the latest try
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the latest one that worked
-    failed: Mapped[bool] = mapped_column(default=False)  # the latest try didn't work
-
-
 class AIUsage(Base):
     """How many AI GM calls were made each day."""
 
