@@ -1,0 +1,48 @@
+# loads fresh rosters, contracts, stats, picks and injuries into the live database every day
+
+name: Update data
+
+on:
+  schedule:
+    - cron: "17 14 * * *" # 14:17 UTC, early morning in California
+  workflow_dispatch: # adds a "Run workflow" button on the Actions page
+
+permissions:
+  contents: read
+
+# never two updates at once
+concurrency:
+  group: update-data
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the latest version of uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+      # Past seasons don't change, so keep them instead of downloading them every day.
+      - name: Reuse old downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw/stats_*_2020-21.json
+            data/raw/stats_*_2021-22.json
+            data/raw/stats_*_2022-23.json
+            data/raw/stats_*_2023-24.json
+            data/raw/stats_*_2024-25.json
+            data/raw/stats_*_2025-26.json
+            data/raw/draft_history.json
+            data/raw/free_agents.json
+          key: nba-data-${{ github.run_id }}
+          restore-keys: nba-data-
+      - name: Update the data
+        run: uv run python -m scripts.update_all
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL || 'postgresql://secret-not-set/nba' }}
+          PYTHONUNBUFFERED: "1"
