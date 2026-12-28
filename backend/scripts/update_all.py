@@ -1,16 +1,15 @@
 """Download today's rosters, contracts, stats, standings, picks and injuries, and load them all.
 
 Run from the backend folder:  uv run python -m scripts.update_all
-GitHub runs this every day for the live site (see .github/workflows/update-data.yml).
+Run it on your own computer: the NBA's site doesn't answer servers. The live site's daily
+update is update_live.py, which has everything but new players and stats.
 The teams must be in the database already (load_teams).
 
 Everything is downloaded and checked before the database is touched. If a site is down
 or sends something odd, this stops there and yesterday's data stays.
 """
 
-import time
 from collections import Counter
-from collections.abc import Callable
 
 from sqlalchemy import select
 
@@ -27,26 +26,10 @@ from scripts import (
     load_standings,
     load_stats,
 )
+from scripts.update_live import TEAMS, cap_lab_problems, with_retries
 
-TRIES = 3
-SECONDS_BETWEEN_TRIES = 30
-
-TEAMS = 30
 FEWEST_PLAYERS = 12  # on one team; a full roster is 15, plus up to 3 two-way players
-FEWEST_CONTRACTS = 10  # on one team
 FEWEST_STAT_ROWS = 300  # players with stats this season
-FEWEST_PICKS = 300  # 30 teams x 2 rounds x 7 drafts is 420
-
-
-def with_retries[T](download: Callable[[], T]) -> T:
-    """The NBA's site often times out, so try a few times before giving up."""
-    for tries_left in range(TRIES - 1, 0, -1):
-        try:
-            return download()
-        except Exception as error:  # each site fails in its own way, and the last try still raises
-            print(f"  {type(error).__name__}, trying again ({tries_left} left)")
-            time.sleep(SECONDS_BETWEEN_TRIES)
-    return download()
 
 
 def find_problems(rosters: list[dict], contracts: dict, stats: list[dict], standings: list[dict], picks: list[dict]) -> list[str]:
@@ -55,16 +38,11 @@ def find_problems(rosters: list[dict], contracts: dict, stats: list[dict], stand
     players = Counter(r["TeamID"] for r in rosters)
     if len(players) != TEAMS or min(players.values()) < FEWEST_PLAYERS:
         problems.append(f"rosters: {len(players)} teams, smallest has {min(players.values(), default=0)} players")
-    signed = [len(entries) for entries in contracts["teams"].values()]
-    if len(signed) != TEAMS or min(signed) < FEWEST_CONTRACTS:
-        problems.append(f"contracts: {len(signed)} teams, smallest has {min(signed, default=0)}")
     if len(stats) < FEWEST_STAT_ROWS:
         problems.append(f"stats: only {len(stats)} players")
     if len(standings) != TEAMS:
         problems.append(f"standings: {len(standings)} teams")
-    if len(picks) < FEWEST_PICKS:
-        problems.append(f"picks: only {len(picks)}")
-    return problems
+    return problems + cap_lab_problems(contracts, picks)
 
 
 def download_all() -> list[str]:

@@ -2,8 +2,9 @@
 
 import pytest
 
-from scripts import update_all
-from scripts.update_all import find_problems, moves, with_retries
+from scripts import update_live
+from scripts.update_all import find_problems, moves
+from scripts.update_live import with_retries
 
 
 def downloads(**changes) -> dict:
@@ -43,7 +44,7 @@ def test_moves_lists_only_players_who_changed_teams():
 
 
 def test_a_download_that_times_out_is_tried_again(monkeypatch):
-    monkeypatch.setattr(update_all, "SECONDS_BETWEEN_TRIES", 0)
+    monkeypatch.setattr(update_live, "SECONDS_BETWEEN_TRIES", 0)
     results = iter([TimeoutError(), "rosters"])
 
     def download():
@@ -56,7 +57,7 @@ def test_a_download_that_times_out_is_tried_again(monkeypatch):
 
 
 def test_a_download_that_never_works_still_fails(monkeypatch):
-    monkeypatch.setattr(update_all, "SECONDS_BETWEEN_TRIES", 0)
+    monkeypatch.setattr(update_live, "SECONDS_BETWEEN_TRIES", 0)
 
     def download():
         raise TimeoutError
