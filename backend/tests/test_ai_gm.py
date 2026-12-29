@@ -96,6 +96,13 @@ def test_brief_says_which_way_a_bad_contract_goes():
     assert "GET RID OF" in brief["you_would_give"][0]["meaning"]
 
 
+def test_brief_says_how_long_each_contract_is():
+    # The Wizards once said Draymond Green's last season was "too much money for too many years".
+    player = PlayerInputs(1, "Expiring", 1, 36, [0.08] * 6, [0.7] * 6, {CURRENT_SEASON: 28 * M})
+    brief = json.loads(ai_gm._trade_brief(TEAM, verdict(["Expiring"], [], -5 * M), [player]).split("\n", 1)[1])
+    assert brief["you_would_get"][0]["seasons_left"] == 1
+
+
 def test_fallback_joins_names():
     text = fallback_explanation(verdict(["A", "B", "C"], ["D", "E"], 10 * M))
     assert text == "Deal. Getting A, B, and C is worth $10.0M more to us than D and E."
@@ -123,7 +130,7 @@ def make_player(salaries: list[int]) -> PlayerInputs:
 def test_profile_stops_when_contract_ends():
     profile = player_profile(make_player([30 * M, 30 * M]), TEAM, TODAY)
     assert [s["season"] for s in profile["seasons"]] == [CURRENT_SEASON, CURRENT_SEASON + 1]
-    assert profile["contract_years_left"] == 2
+    assert profile["seasons_left"] == 2
     assert profile["restricted_free_agent_after"] is False
 
 

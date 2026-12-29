@@ -64,8 +64,10 @@ it lands: a bad team's pick is worth more, and nobody knows who it will become. 
 "31-45 protected" is the same for a second-round pick. \
 "Swap rights" mean the team getting them may trade its own pick that year for that one. \
 "Better of" or "worse of" two picks means only one of them is sent, once it's known where they land. \
-Talk about value in plain words ("too much money for too many \
-years"), not raw dollar figures. Plain text only, no lists or markdown.\
+Talk about value in plain words, not raw dollar figures. Only call a contract long if \
+"seasons_left" is 3 or more: it counts this season, so 1 means the deal ends this summer. \
+If a short deal is a downside, the problem is the pay for what he gives you now, not the years. \
+Plain text only, no lists or markdown.\
 """
 
 NEEDED_BACK = {  # what a GM wants for his best young player or star (see trade.py)
@@ -188,7 +190,7 @@ def _trade_brief(
     gm_team: TeamProfile, verdict: TeamVerdict, players_in_trade: list[PlayerInputs], counter: Counter | None = None
 ) -> str:
     """The first message Claude sees: who it is, the trade, and the decision."""
-    ids = {p.name: p.nba_player_id for p in players_in_trade}
+    players = {p.name: p for p in players_in_trade}
 
     def item(pv: PlayerValue, arriving: bool) -> dict:
         # Say what the number means. With only a minus sign to go on, Claude sometimes
@@ -198,8 +200,10 @@ def _trade_brief(
         else:
             meaning = "leaves your team, a loss" if pv.value >= 0 else "leaves your team, a plus: you GET RID OF his contract"
         entry = {"name": pv.name, "value_to_you": round(pv.value), "meaning": meaning}
-        if pv.name in ids:
-            entry["nba_player_id"] = ids[pv.name]  # draft picks have no id, so no profile to look up
+        if pv.name in players:  # draft picks have no id, so no profile to look up
+            entry["nba_player_id"] = players[pv.name].nba_player_id
+            # Without this, Claude said Draymond Green's expiring deal had "too many years".
+            entry["seasons_left"] = len(players[pv.name].salaries)
         return entry
 
     direction = gm_team.direction.value
@@ -274,7 +278,7 @@ def player_profile(player: PlayerInputs, gm_team: TeamProfile, today: date) -> d
         "age": player.age,
         "position": player.position,
         "your_depth_at_his_position": position_need(player, gm_team),
-        "contract_years_left": len(player.salaries),
+        "seasons_left": len(player.salaries),  # counting this one
         # he could earn more elsewhere, so nothing from that season on counts in his value
         "expected_to_opt_out_of_season": expected_deal(player).opts_out,
         "restricted_free_agent_after": player.restricted,  # his team can match any offer
